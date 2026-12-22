@@ -7301,14 +7301,22 @@ Thank You`;
     }));
   };
 
-    const saveAccount = async () => {
+   const saveAccount = async () => {
   console.log("🚀 SAVE ACCOUNT STARTED");
-  
+  console.log("📝 accountForm:", accountForm);
+  console.log("🏢 currentFirm:", currentFirm);
+
+  // ✅ FIRM CHECK — sabse pehle
+  if (!currentFirm?.id) {
+    alert("❌ Firm load nahi hua! Page refresh karein.");
+    return;
+  }
+
   if (!accountForm.date) { alert("Date select karein."); return; }
   if (!accountForm.partyName.trim()) { alert("Party Name enter karein."); return; }
 
   let finalAmount = Number(accountForm.amount || 0);
-  
+
   if (accountForm.allocationType === "BILL" && accountForm.billIds && accountForm.billIds.length > 0) {
     const calculatedAdjustAmount = accountForm.billIds.reduce((sum, billId) => {
       return sum + Number(accountForm.billAllocations?.[billId] || 0);
@@ -7318,37 +7326,43 @@ Thank You`;
       alert("❌ Please adjust amount enter karein niche bill settlement table mein.");
       return;
     }
-    finalAmount = calculatedAdjustAmount; 
+    finalAmount = calculatedAdjustAmount;
   }
 
-  if (finalAmount <= 0) { 
-    alert("Valid amount enter karein."); 
-    return; 
+  if (finalAmount <= 0) {
+    alert("Valid amount enter karein.");
+    return;
   }
 
-  // 🔥 FIRM ID ADD KIYA HAI
   const finalAccountData = {
-    firm_id: currentFirm?.id || null, 
+    firm_id: currentFirm.id,
     date: accountForm.date,
     type: accountForm.type || "RECEIPT",
-    partyName: accountForm.partyName || "",
+    party_name: accountForm.partyName || "",
     amount: String(finalAmount),
-    paymentMode: accountForm.paymentMode || "BANK",
-    referenceNo: accountForm.referenceNo || "",
+    payment_mode: accountForm.paymentMode || "BANK",
+    reference_no: accountForm.referenceNo || "",
     category: accountForm.category || "OTHER",
     remarks: accountForm.remarks || "",
-    allocationType: accountForm.allocationType || "ON ACCOUNT",
-    tdsType: accountForm.tdsType || "NO TDS",
-    tdsName: accountForm.tdsName || "",
-    tanNumber: accountForm.tanNumber || "",
-    tdsAmount: String(accountForm.tdsAmount || 0),
-    billNo: accountForm.billNo || "",
-    billIds: accountForm.billIds || [],
-    billAllocations: accountForm.billAllocations || {},
-    billTds: accountForm.billTds || {},
-    billDeductions: accountForm.billDeductions || {},
-    billNetAmounts: accountForm.billNetAmounts || {},
+    allocation_type: accountForm.allocationType || "ON ACCOUNT",
+    tds_type: accountForm.tdsType || "NO TDS",
+    tds_name: accountForm.tdsName || "",
+    tan_number: accountForm.tanNumber || "",
+    tds_amount: String(accountForm.tdsAmount || 0),
+    bill_no: accountForm.billNo || "",
+    bill_ids: JSON.stringify(accountForm.billIds || []),
+    bill_allocations: JSON.stringify(accountForm.billAllocations || {}),
+    bill_tds: JSON.stringify(accountForm.billTds || {}),
+    bill_deductions: JSON.stringify(accountForm.billDeductions || {}),
+    bill_net_amounts: JSON.stringify(accountForm.billNetAmounts || {}),
   };
+
+  // 🔥 Receipt number sirf insert ke time
+  if (!editingAccount && finalAccountData.type === "RECEIPT") {
+    finalAccountData.money_receipt_no = `MR-${new Date().getFullYear()}-${String(accounts.length + 1).padStart(4, "0")}`;
+  }
+
+  console.log("💾 PAYLOAD:", finalAccountData);
 
   try {
     let result;
@@ -7356,49 +7370,26 @@ Thank You`;
       result = await supabase
         .from('accounts')
         .update(finalAccountData)
-        .eq('id', editingAccount.id);
+        .eq('id', editingAccount.id)
+        .eq('firm_id', currentFirm.id);
     } else {
-      if (finalAccountData.type === "RECEIPT") {
-        finalAccountData.moneyReceiptNo = `MR-${new Date().getFullYear()}-${String(accounts.length + 1).padStart(4, "0")}`;
-      }
       result = await supabase
         .from('accounts')
         .insert([finalAccountData]);
     }
-    
+
+    console.log("📊 RESULT:", result);
     if (result.error) throw result.error;
-    
+
     alert("✅ Account Entry saved successfully.");
     setAccountForm(createEmptyAccount());
     setEditingAccount(null);
     await loadAllData();
-  } catch (e) { 
+  } catch (e) {
     console.error("❌ ERROR:", e);
-    alert("❌ Error: " + e.message); 
+    alert("❌ Error: " + e.message);
   }
 };
-    
-  const editAccount = (item) => {
-    setAccountForm({
-      ...item,
-      amount: item.amount || "",
-    });
-
-    setEditingAccount(item);
-  };
-
-
-    const deleteAccount = async (id) => {
-    if (!window.confirm("Delete this account entry?")) return;
-    try {
-      let { error } = await supabase.from('accounts').delete().eq('id', id);
-      if (!error) {
-        loadAllData();
-      }
-    } catch (e) {
-      alert("❌ Error: " + e.message);
-    }
-  };
 
   // =========================================================
   // ACCOUNTS SUMMARY
