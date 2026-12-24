@@ -550,6 +550,8 @@ const [
   setCustomerLedgerParty
 ] = useState("");
 
+const [printLedgerData, setPrintLedgerData] = useState(null);
+
   const [customerForm, setCustomerForm] = useState(emptyCustomer);
   const [vehicleForm, setVehicleForm] = useState(emptyVehicle);
   const [biltyForm, setBiltyForm] = useState(createEmptyBilty());
@@ -8264,147 +8266,145 @@ Thank You`;
           <button
             className="greenBtn"
             onClick={() => {
-              // Get current customer data
-              const selectedCustomer = customers.find(
-                (item) =>
-                  String(item.name || "")
-                    .trim()
-                    .toUpperCase() ===
-                  String(customerLedgerParty || "")
-                    .trim()
-                    .toUpperCase()
-              );
+  // 🔥 billRows yahan khud calculate karo (safe)
+  const partyUpper = String(customerLedgerParty || "").trim().toUpperCase();
+  const customerBills = bills.filter(
+    (bill) => String(bill.partyName || "").trim().toUpperCase() === partyUpper
+  );
 
-              const customerName = selectedCustomer?.name || customerLedgerParty;
-              const customerAddress = selectedCustomer?.address || "";
-              const customerGST = selectedCustomer?.gst || selectedCustomer?.gstin || "";
+  const billRows = customerBills.map((bill) => {
+    try {
+      const billId = String(bill.id || "");
+      const billAmount = Number(bill?.subtotal || bill?.freight || 0);
+      const billNumber = bill?.bilty || bill?.billNo || "-";
+      const biltyNo = bill?.biltyNo || bill?.bilty || "-";
+      const billDate = bill?.date || new Date().toISOString().slice(0, 10);
 
-              // Calculate totals from billRows
-              const totalBills = billRows.reduce((sum, item) => sum + item.billAmount, 0);
-              const totalReceived = billRows.reduce((sum, item) => sum + item.received, 0);
-              const totalTDS = billRows.reduce((sum, item) => sum + item.tds, 0);
-              const totalDeduction = billRows.reduce((sum, item) => sum + item.deduction, 0);
-              const totalPending = billRows.reduce((sum, item) => sum + item.pending, 0);
+      const received = accounts.reduce(
+        (sum, account) => sum + Number(account?.billAllocations?.[billId] || 0), 0
+      );
+      const tds = accounts.reduce(
+        (sum, account) => sum + Number(account?.billTds?.[billId] || 0), 0
+      );
+      const deduction = accounts.reduce(
+        (sum, account) => sum + Number(account?.billDeductions?.[billId] || 0), 0
+      );
+      const pending = Math.max(0, billAmount - received - tds - deduction);
 
-              const printWindow = window.open('', '_blank', 'width=1000,height=700');
-              if (!printWindow) {
-                alert("Popup blocked! Please allow popups.");
-                return;
-              }
+      return {
+        bill, billNumber, biltyNo, billDate,
+        billAmount, received, tds, deduction, pending
+      };
+    } catch (e) {
+      return null;
+    }
+  }).filter(Boolean);
 
-              // Build table rows
-              let tableRows = '';
-              billRows.forEach((item) => {
-                tableRows += `
-                  <tr>
-                    <td>${formatDate(item.billDate)}</td>
-                    <td>${item.billNumber || "-"}</td>
-                    <td>${item.biltyNo || "-"}</td>
-                    <td class="right">₹${money(item.billAmount)}</td>
-                    <td class="right">₹${money(item.received)}</td>
-                    <td class="right">₹${money(item.tds)}</td>
-                    <td class="right">₹${money(item.deduction)}</td>
-                    <td class="right">₹${money(item.pending)}</td>
-                  </tr>
-                `;
-              });
+  // Get current customer data
+  const selectedCustomer = customers.find(
+    (item) =>
+      String(item.name || "").trim().toUpperCase() ===
+      String(customerLedgerParty || "").trim().toUpperCase()
+  );
 
-              printWindow.document.write(`
-                <html>
-                  <head>
-                    <title>Customer Ledger - ${customerName}</title>
-                    <style>
-                      body { font-family: Arial, sans-serif; margin: 30px; }
-                      .company { text-align: center; font-size: 20px; font-weight: bold; margin-bottom: 5px; }
-                      .subtitle { text-align: center; color: #666; margin-bottom: 20px; font-size: 14px; }
-                      .customer-name { text-align: center; font-size: 18px; font-weight: bold; margin: 20px 0 10px; }
-                      .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 20px 0; }
-                      .summary-item { border: 1px solid #000; padding: 12px; text-align: center; border-radius: 4px; }
-                      .summary-item span { font-size: 12px; color: #666; }
-                      .summary-item strong { display: block; font-size: 20px; margin-top: 5px; }
-                      table { width: 100%; border-collapse: collapse; margin-top: 20px; }
-                      th, td { border: 1px solid #000; padding: 8px 10px; text-align: left; font-size: 13px; }
-                      th { background: #f0f0f0; font-weight: bold; }
-                      .right { text-align: right; }
-                      .address { margin: 10px 0; padding: 10px; background: #f9f9f9; border: 1px solid #ddd; border-radius: 4px; }
-                      .address strong { font-weight: bold; }
-                      tfoot tr { background: #f0f0f0; font-weight: bold; }
-                      .footer { text-align: center; margin-top: 30px; color: #666; font-size: 12px; border-top: 1px solid #ddd; padding-top: 15px; }
-                      .gst { margin: 5px 0; }
-                      @media print {
-                        .no-print { display: none; }
-                        body { margin: 20px; }
-                      }
-                    </style>
-                  </head>
-                  <body>
-                    <div class="company">${COMPANY.name}</div>
-                    <div class="subtitle">Customer Wise Ledger Report</div>
-                    
-                    <div class="customer-name">${customerName}</div>
-                    
-                    <div class="address">
-                      <strong>Address:</strong> ${customerAddress || "-"}<br/>
-                      <strong>GSTIN:</strong> ${customerGST || "-"}
-                    </div>
-                    
-                    <div class="summary">
-                      <div class="summary-item">
-                        <span>Total Bill</span>
-                        <strong>₹${money(totalBills)}</strong>
-                      </div>
-                      <div class="summary-item">
-                        <span>Total Received</span>
-                        <strong>₹${money(totalReceived)}</strong>
-                      </div>
-                      <div class="summary-item">
-                        <span>Total TDS</span>
-                        <strong>₹${money(totalTDS)}</strong>
-                      </div>
-                      <div class="summary-item" style="border-color: #c62828;">
-                        <span>Total Pending</span>
-                        <strong style="color: #c62828;">₹${money(totalPending)}</strong>
-                      </div>
-                    </div>
-                    
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Date</th>
-                          <th>Bill No.</th>
-                          <th>Bilty No.</th>
-                          <th class="right">Bill Amount</th>
-                          <th class="right">Received</th>
-                          <th class="right">TDS</th>
-                          <th class="right">Deduction</th>
-                          <th class="right">Pending</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        ${tableRows || `<tr><td colspan="8" style="text-align:center;">No bills found for this customer.</td></tr>`}
-                      </tbody>
-                      <tfoot>
-                        <tr>
-                          <td colspan="3">TOTAL (${billRows.length} Bills)</td>
-                          <td class="right">₹${money(totalBills)}</td>
-                          <td class="right">₹${money(totalReceived)}</td>
-                          <td class="right">₹${money(totalTDS)}</td>
-                          <td class="right">₹${money(totalDeduction)}</td>
-                          <td class="right">₹${money(totalPending)}</td>
-                        </tr>
-                      </tfoot>
-                    </table>
-                    
-                    <div class="footer">
-                      This is a computer generated report.
-                    </div>
-                  </body>
-                </html>
-              `);
-              printWindow.document.close();
-              printWindow.focus();
-              printWindow.print();
-            }}
+  const customerName = selectedCustomer?.name || customerLedgerParty;
+  const customerAddress = selectedCustomer?.address || "";
+  const customerGST = selectedCustomer?.gst || selectedCustomer?.gstin || "";
+
+  const totalBills = billRows.reduce((sum, item) => sum + item.billAmount, 0);
+  const totalReceived = billRows.reduce((sum, item) => sum + item.received, 0);
+  const totalTDS = billRows.reduce((sum, item) => sum + item.tds, 0);
+  const totalDeduction = billRows.reduce((sum, item) => sum + item.deduction, 0);
+  const totalPending = billRows.reduce((sum, item) => sum + item.pending, 0);
+
+  const printWindow = window.open('', '_blank', 'width=1000,height=700');
+  if (!printWindow) {
+    alert("Popup blocked! Please allow popups.");
+    return;
+  }
+
+  let tableRows = '';
+  billRows.forEach((item) => {
+    tableRows += `
+      <tr>
+        <td>${formatDate(item.billDate)}</td>
+        <td>${item.billNumber || "-"}</td>
+        <td>${item.biltyNo || "-"}</td>
+        <td class="right">₹${money(item.billAmount)}</td>
+        <td class="right">₹${money(item.received)}</td>
+        <td class="right">₹${money(item.tds)}</td>
+        <td class="right">₹${money(item.deduction)}</td>
+        <td class="right">₹${money(item.pending)}</td>
+      </tr>
+    `;
+  });
+
+  printWindow.document.write(`
+    <html>
+      <head>
+        <title>Customer Ledger - ${customerName}</title>
+        <style>
+          body { font-family: Arial, sans-serif; margin: 30px; }
+          .company { text-align: center; font-size: 20px; font-weight: bold; margin-bottom: 5px; }
+          .subtitle { text-align: center; color: #666; margin-bottom: 20px; font-size: 14px; }
+          .customer-name { text-align: center; font-size: 18px; font-weight: bold; margin: 20px 0 10px; }
+          .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 20px 0; }
+          .summary-item { border: 1px solid #000; padding: 12px; text-align: center; border-radius: 4px; }
+          .summary-item span { font-size: 12px; color: #666; }
+          .summary-item strong { display: block; font-size: 20px; margin-top: 5px; }
+          table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+          th, td { border: 1px solid #000; padding: 8px 10px; text-align: left; font-size: 13px; }
+          th { background: #f0f0f0; font-weight: bold; }
+          .right { text-align: right; }
+          .address { margin: 10px 0; padding: 10px; background: #f9f9f9; border: 1px solid #ddd; border-radius: 4px; }
+          tfoot tr { background: #f0f0f0; font-weight: bold; }
+          .footer { text-align: center; margin-top: 30px; color: #666; font-size: 12px; border-top: 1px solid #ddd; padding-top: 15px; }
+        </style>
+      </head>
+      <body>
+        <div class="company">${COMPANY.name}</div>
+        <div class="subtitle">Customer Wise Ledger Report</div>
+        <div class="customer-name">${customerName}</div>
+        <div class="address">
+          <strong>Address:</strong> ${customerAddress || "-"}<br/>
+          <strong>GSTIN:</strong> ${customerGST || "-"}
+        </div>
+        <div class="summary">
+          <div class="summary-item"><span>Total Bill</span><strong>₹${money(totalBills)}</strong></div>
+          <div class="summary-item"><span>Total Received</span><strong>₹${money(totalReceived)}</strong></div>
+          <div class="summary-item"><span>Total TDS</span><strong>₹${money(totalTDS)}</strong></div>
+          <div class="summary-item" style="border-color: #c62828;"><span>Total Pending</span><strong style="color: #c62828;">₹${money(totalPending)}</strong></div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th><th>Bill No.</th><th>Bilty No.</th>
+              <th class="right">Bill Amount</th><th class="right">Received</th>
+              <th class="right">TDS</th><th class="right">Deduction</th><th class="right">Pending</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${tableRows || `<tr><td colspan="8" style="text-align:center;">No bills found.</td></tr>`}
+          </tbody>
+          <tfoot>
+            <tr>
+              <td colspan="3">TOTAL (${billRows.length} Bills)</td>
+              <td class="right">₹${money(totalBills)}</td>
+              <td class="right">₹${money(totalReceived)}</td>
+              <td class="right">₹${money(totalTDS)}</td>
+              <td class="right">₹${money(totalDeduction)}</td>
+              <td class="right">₹${money(totalPending)}</td>
+            </tr>
+          </tfoot>
+        </table>
+        <div class="footer">This is a computer generated report.</div>
+      </body>
+    </html>
+  `);
+  printWindow.document.close();
+  printWindow.focus();
+  printWindow.print();
+}}
             style={{ padding: '10px 20px', whiteSpace: 'nowrap' }}
           >
             🖨️ PRINT LEDGER
@@ -8413,6 +8413,7 @@ Thank You`;
       </div>
 
     </div>
+    
     
     {customerLedgerParty && (() => {
 
@@ -8526,7 +8527,20 @@ Thank You`;
       return null; // 🔥 Error wali bill ko skip karo
     }
   }
-).filter(item => item !== null); // 🔥 Null items ko filter out karo
+).filter(item => item !== null); 
+
+// 🔥 BILL ROWS KO STATE MEIN SAVE KARO (Print button ke liye)
+useEffect(() => {
+  if (billRows.length > 0 || customerBills.length === 0) {
+    setPrintLedgerData({
+      party: customerLedgerParty,
+      bills: billRows,
+      totalBills: billRows.reduce((sum, item) => sum + item.billAmount, 0),
+      totalReceived: billRows.reduce((sum, item) => sum + item.received, 0),
+      totalPending: billRows.reduce((sum, item) => sum + item.pending, 0),
+    });
+  }
+}, [customerBills, accounts, customerLedgerParty]);
       /* =================================================
         CUSTOMER TOTALS
       ================================================= */
