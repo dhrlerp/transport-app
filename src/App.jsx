@@ -370,8 +370,11 @@ const [reportPeriod, setReportPeriod] = useState("DAY");
     totalFreight: 0,
     received: 0,
     pending: 0,
-    items: []
-  });
+    items: [],
+   manualBillNo: "",
+  manualAmount: "",
+  selectedBilties: []   // 🔥 NAYA — multiple bilty IDs
+});
 
 
 
@@ -15437,9 +15440,6 @@ const renderUtrModal = () => {
   );
 };
 
-// =========================================================
-// PROFESSIONAL MONEY RECEIPT PRINT
-// =========================================================
   // =========================================================
   // PENDING BILL GENERATE MODAL
   // =========================================================
@@ -15461,8 +15461,42 @@ const renderUtrModal = () => {
   );
   const autoBillNo = `INV-${year}-${month}-${String(existingBills.length + 1).padStart(4, '0')}`;
 
+  
+
+    // 🔥 MANUAL BILL NO (agar user ne daala hai to wo, warna auto)
+  const finalBillNo = pendingBillData.manualBillNo?.trim() || autoBillNo;
+  
+
+    // 🔥 SELECTED BILTIES SE ITEMS BANAO
+  const selectedBiltyObjs = bilties.filter(b => 
+    (pendingBillData.selectedBilties || []).includes(String(b.id))
+  );
+
+  const totalBiltyFreight = selectedBiltyObjs.reduce(
+    (sum, b) => sum + Number(b.freight || 0), 
+    0
+  );
+
+  // 🔥 MANUAL BILL AMOUNT (agar user ne daala hai to wo, warna bilty total ya pending)
+  const finalAmount = Number(pendingBillData.manualAmount) > 0 
+    ? Number(pendingBillData.manualAmount) 
+    : (totalBiltyFreight > 0 ? totalBiltyFreight : Number(pendingBillData.pending || 0));
+
+const biltyItems = selectedBiltyObjs.map((b) => ({
+  id: Date.now() + Math.random(),
+  description: `Lorry Freight - ${b.bilty}`,
+  subDescription: `${b.pickup || ""} → ${b.delivery || ""}`,
+  date: b.date || new Date().toISOString().slice(0, 10),
+  cnNo: b.bilty || "",
+  lorryNo: b.vehicle || "",
+  actualWeight: b.actualWeight || "",
+  chargeWeight: b.chargeWeight || "",
+  rate: Number(b.freight || 0),
+  amount: Number(b.freight || 0),
+  hsn: "996519"
+}));
   // 🔥 ITEMS KO STRING MEIN CONVERT KARO (Supabase compatibility)
-  const itemsArray = (pendingBillData.items.length > 0 ? pendingBillData.items : [{
+   const itemsArray = (biltyItems.length > 0 ? biltyItems : (pendingBillData.items.length > 0 ? pendingBillData.items : [{
     id: Date.now(),
     description: `Lorry Freight - ${pendingBillData.biltyNo || "Pending"}`,
     subDescription: "",
@@ -15471,10 +15505,10 @@ const renderUtrModal = () => {
     lorryNo: "",
     actualWeight: "",
     chargeWeight: "",
-    rate: pendingBillData.pending || 0,
-    amount: pendingBillData.pending || 0,
+      rate: finalAmount,
+    amount: finalAmount,
     hsn: "996519"
-  }]).map(i => ({
+    }])).map(i => ({
     ...i,
     rate: String(i.rate || 0),
     amount: String(i.amount || 0),
@@ -15483,32 +15517,33 @@ const renderUtrModal = () => {
     chargeWeight: String(i.chargeWeight || 0),
   }));
 
-  const newBill = {
-    billNo: autoBillNo,
+    const newBill = {
+    billNo: finalBillNo,                                    // 👈 CHANGE 1
     date: new Date().toISOString().slice(0, 10),
     partyName: pendingBillData.partyName,
     partyGST: pendingBillData.partyGST || "",
     partyAddress: pendingBillData.partyAddress || "",
     billType: "TAX INVOICE",
     vchNo: `VCH-${pendingBillData.biltyNo || Date.now()}`,
-    biltyNo: pendingBillData.biltyNo || "",  // 🔥 IMPORTANT
-    items: itemsArray,
-    subtotal: String(pendingBillData.pending || 0),
+biltyNo: selectedBiltyObjs.length > 0 
+  ? selectedBiltyObjs.map(b => b.bilty).join(", ") 
+  : (pendingBillData.biltyNo || ""),
+      items: itemsArray,
+    subtotal: String(finalAmount),                          // 👈 CHANGE 2
     cgst: "0",
     sgst: "0",
-    total: String(pendingBillData.pending || 0),
+    total: String(finalAmount),                             // 👈 CHANGE 3
     igstRate: "5",
     remarks: `Generated from pending bilty ${pendingBillData.biltyNo || ""}`,
     createdAt: new Date().toISOString(),
-  firm_id: currentFirm?.id || null    
+    firm_id: currentFirm?.id || null    
 };
 
   try {
     const { error } = await supabase.from('bills').insert([newBill]);
     if (error) throw error;
 
-    alert(`✅ Bill ${autoBillNo} generated successfully!`);
-    setShowBillGenerateModal(false);
+    alert(`✅ Bill ${finalBillNo} generated successfully!\n\n💰 Amount: ₹${money(finalAmount)}`);    setShowBillGenerateModal(false);
     await loadAllData();
   } catch (e) {
     alert("❌ Error: " + e.message);
@@ -15540,6 +15575,45 @@ const renderUtrModal = () => {
               Bilty No. <span style={{ color: '#666', fontWeight: 'normal' }}>({pendingBillData.biltyNo || "-"})</span>
             </label>
           </div>
+          {/* 🔥 MANUAL BILL NUMBER */}
+          <div style={{ marginBottom: '15px' }}>
+            <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>
+              Bill Number <span style={{ color: '#666', fontWeight: 'normal' }}>(khali chhodo to auto)</span>
+            </label>
+            <input
+              type="text"
+              value={pendingBillData.manualBillNo || ""}
+              onChange={(e) => setPendingBillData(prev => ({ ...prev, manualBillNo: e.target.value }))}
+              style={{
+                width: '100%',
+                padding: '10px 12px',
+                border: '1px solid #ccc',
+                borderRadius: '6px',
+                fontSize: '14px'
+              }}
+              placeholder="e.g. INV-2025-001"
+            />
+          </div>
+
+          {/* 🔥 MANUAL BILL AMOUNT */}
+          <div style={{ marginBottom: '15px' }}>
+            <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>
+              Bill Amount <span style={{ color: '#666', fontWeight: 'normal' }}>(khali chhodo to pending)</span>
+            </label>
+            <input
+              type="number"
+              value={pendingBillData.manualAmount || ""}
+              onChange={(e) => setPendingBillData(prev => ({ ...prev, manualAmount: e.target.value }))}
+              style={{
+                width: '100%',
+                padding: '10px 12px',
+                border: '1px solid #ccc',
+                borderRadius: '6px',
+                fontSize: '14px'
+              }}
+              placeholder={`Pending: ₹${money(pendingBillData.pending)}`}
+            />
+          </div>
 
           <div style={{ marginBottom: '15px' }}>
             <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>
@@ -15548,25 +15622,164 @@ const renderUtrModal = () => {
             </label>
           </div>
 
-          <div style={{ marginBottom: '15px' }}>
-            <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>
-              Party Name <span style={{ color: 'red' }}>*</span>
-            </label>
-            <input
-              type="text"
-              value={pendingBillData.partyName}
-              onChange={(e) => setPendingBillData(prev => ({ ...prev, partyName: e.target.value }))}
-              style={{
-                width: '100%',
-                padding: '10px 12px',
-                border: '1px solid #ccc',
-                borderRadius: '6px',
-                fontSize: '14px'
-              }}
-              placeholder="Enter Party Name"
-            />
-          </div>
+         {/* 🔥 PARTY NAME — DROPDOWN + MANUAL ENTRY */}
+<div style={{ marginBottom: '15px' }}>
+  <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>
+    Party Name <span style={{ color: 'red' }}>*</span>
+  </label>
 
+  <select
+    value={
+      customers.some(
+        (c) => String(c.name || "").trim().toUpperCase() === String(pendingBillData.partyName || "").trim().toUpperCase()
+      )
+        ? pendingBillData.partyName
+        : (pendingBillData.partyName ? "OTHER" : "")
+    }
+    onChange={(e) => {
+      const val = e.target.value;
+      if (val === "OTHER") {
+        setPendingBillData((prev) => ({ ...prev, partyName: "", partyGST: "", partyAddress: "" }));
+      } else {
+        const customer = customers.find(
+          (c) => String(c.name || "").trim().toUpperCase() === String(val).trim().toUpperCase()
+        );
+        setPendingBillData((prev) => ({
+          ...prev,
+          partyName: val,
+          partyGST: customer?.gst || "",
+          partyAddress: customer?.address || ""
+        }));
+      }
+    }}
+    style={{
+      width: '100%',
+      padding: '10px 12px',
+      border: '1px solid #ccc',
+      borderRadius: '6px',
+      fontSize: '14px'
+    }}
+  >
+    <option value="">-- Select Customer --</option>
+    {customers.map((c) => (
+      <option key={c.id} value={c.name}>{c.name}</option>
+    ))}
+    <option value="OTHER">➕ Other (Manual Entry)</option>
+  </select>
+
+  {/* 🔥 MANUAL ENTRY — jab "Other" select ho ya koi customer na mile */}
+  {(pendingBillData.partyName === "" ||
+    !customers.some(
+      (c) => String(c.name || "").trim().toUpperCase() === String(pendingBillData.partyName || "").trim().toUpperCase()
+    )) && (
+    <input
+      type="text"
+      value={pendingBillData.partyName}
+      onChange={(e) => setPendingBillData((prev) => ({ ...prev, partyName: e.target.value }))}
+      placeholder="Enter Party Name manually"
+      style={{
+        width: '100%',
+        padding: '10px 12px',
+        border: '1px solid #ccc',
+        borderRadius: '6px',
+        fontSize: '14px',
+        marginTop: '8px'
+      }}
+    />
+  )}
+</div>
+          {/* 🔥 MULTIPLE BILTY SELECTION */}
+          {pendingBillData.partyName && (
+            <div style={{ marginBottom: '15px' }}>
+              <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '8px', fontSize: '13px' }}>
+                Select Pending Bilties <span style={{ color: '#666', fontWeight: 'normal' }}>(multiple select karo)</span>
+              </label>
+              <div style={{
+                maxHeight: '200px',
+                overflowY: 'auto',
+                border: '1px solid #ddd',
+                borderRadius: '6px',
+                padding: '10px',
+                background: '#fafafa'
+              }}>
+                {(() => {
+                  const partyBilties = bilties.filter((b) => {
+                    const match = String(b.consignor || "").trim().toUpperCase() ===
+                      String(pendingBillData.partyName || "").trim().toUpperCase();
+                    const isPending = b.status !== "Delivered";
+                    const notInvoiced = !bills.some(bill =>
+                      String(bill.biltyNo || "").trim().toUpperCase() === String(b.bilty || "").trim().toUpperCase()
+                    );
+                    return match && isPending && notInvoiced;
+                  });
+
+                  if (partyBilties.length === 0) {
+                    return (
+                      <div style={{ color: '#999', fontSize: '12px', textAlign: 'center', padding: '10px' }}>
+                        Is party ki koi pending bilty nahi hai.
+                      </div>
+                    );
+                  }
+
+                  return partyBilties.map((b) => {
+                    const isSelected = (pendingBillData.selectedBilties || []).includes(String(b.id));
+                    return (
+                      <label key={b.id} style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        padding: '8px',
+                        borderBottom: '1px solid #eee',
+                        cursor: 'pointer',
+                        fontSize: '13px'
+                      }}>
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={(e) => {
+                            const checked = e.target.checked;
+                            setPendingBillData((prev) => {
+                              const old = prev.selectedBilties || [];
+                              if (checked) {
+                                return { ...prev, selectedBilties: [...old, String(b.id)] };
+                              } else {
+                                return { ...prev, selectedBilties: old.filter(id => id !== String(b.id)) };
+                              }
+                            });
+                          }}
+                        />
+                        <span style={{ flex: 1 }}>
+                          <strong>{b.bilty}</strong> — {b.consignor}
+                          <br />
+                          <span style={{ color: '#666' }}>
+                            Freight: ₹{money(b.freight)} | {b.pickup} → {b.delivery}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  });
+                })()}
+              </div>
+
+              {(pendingBillData.selectedBilties || []).length > 0 && (
+                <div style={{
+                  marginTop: '10px',
+                  padding: '8px 12px',
+                  background: '#e8f5e9',
+                  borderRadius: '6px',
+                  fontSize: '13px',
+                  color: '#16855b'
+                }}>
+                  ✅ {pendingBillData.selectedBilties.length} bilty selected —
+                  Total Freight: ₹{money(
+                    bilties
+                      .filter(b => (pendingBillData.selectedBilties || []).includes(String(b.id)))
+                      .reduce((sum, b) => sum + Number(b.freight || 0), 0)
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           <div style={{ marginBottom: '15px' }}>
             <label style={{ display: 'block', fontWeight: 'bold', marginBottom: '5px', fontSize: '13px' }}>
               GSTIN
