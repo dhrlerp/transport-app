@@ -12761,7 +12761,7 @@ const challanBiltyDeduction = trip ? Number(trip.lhbOther || 0) : 0;
               
               // 🔥 MARGIN = Booking - Corrected Lorry Hire + Challan Deduction
 // Challan Deduction aapki company ka profit badhata hai
-const margin = bookingFreight - correctedLorryHire + challanBiltyDeduction;
+const margin = bookingFreight - correctedLorryHire 
 
               // Check if balance is paid (from LHB records)
               const lhbCash = trip ? Number(trip.lhbCash || 0) : 0;
@@ -13125,7 +13125,7 @@ const challanBiltyDeduction = Number(item.lhbOther || 0);
         const totalDeductions = haltingDeduction + damageDeduction + otherDeduction;
         const finalHire = lorryHire + totalAdditions - totalDeductions;
         const balance = finalHire - advance;
-        const margin = bookingFreight - lorryHire + challanBiltyDeduction;
+        const margin = bookingFreight - lorryHire 
         
         grandTotal.booking += bookingFreight;
         grandTotal.hire += lorryHire;
@@ -13205,7 +13205,7 @@ const challanBiltyDeduction = Number(item.lhbOther || 0);
                     const totalDeductions = haltingDeduction + damageDeduction + otherDeduction;
                     const finalHire = lorryHire + totalAdditions - totalDeductions;
                     const balance = finalHire - advance;
-                    const margin = bookingFreight - lorryHire + challanBiltyDeduction;
+                    const margin = bookingFreight - lorryHire 
                     
                     monthTotal.booking += bookingFreight;
                     monthTotal.hire += lorryHire;
@@ -13264,7 +13264,7 @@ const challanBiltyDeduction = Number(item.lhbOther || 0);
                         const totalDeductions = haltingDeduction + damageDeduction + otherDeduction;
                         const finalHire = lorryHire + totalAdditions - totalDeductions;
                         const balance = finalHire - advance;
-                        const margin = bookingFreight - lorryHire + challanBiltyDeduction;
+                        const margin = bookingFreight - lorryHire 
                         const marginPercent = bookingFreight > 0 ? (margin / bookingFreight) * 100 : 0;
                         
                         const hasAdjustments = (haltingNet !== 0 || damageNet !== 0 || otherNet !== 0);
