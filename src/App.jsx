@@ -553,6 +553,9 @@ const [
   setCustomerLedgerParty
 ] = useState("");
 
+const [customerLedgerMode, setCustomerLedgerMode] = useState("PENDING");
+const [ledgerFinanceYear, setLedgerFinanceYear] = useState("2025-2026");
+
 const [printLedgerData, setPrintLedgerData] = useState(null);
 
   const [customerForm, setCustomerForm] = useState(emptyCustomer);
@@ -851,7 +854,7 @@ useEffect(() => {
   // =========================================================
   // NAVIGATION
   // =========================================================
-
+  
   const goTop = () => {
     window.scrollTo({
       top: 0,
@@ -1406,6 +1409,20 @@ const sendBillsEmail = async () => {
     });
     setPage("bills");
   };
+
+
+  // 🔥 Finance Year Range Generator
+const getFinanceYearRange = (fy) => {
+  const [startYear, endYear] = fy.split("-").map(Number);
+  return {
+    from: `${startYear}-04-01`,
+    to: `${endYear}-03-31`,
+  };
+};
+
+// 🔥 Finance Year List
+const FINANCE_YEARS = ["2023-2024", "2024-2025", "2025-2026", "2026-2027", "2027-2028"];
+
 
   // =========================================================
   // BILTY NUMBER
@@ -7339,6 +7356,17 @@ Thank You`;
     return;
   }
 
+// 🔥 Bill numbers nikaalo
+const selectedBillNos = (accountForm.billIds || []).map(id => {
+  const b = bills.find(x => String(x.id) === String(id));
+  return b?.billNo || "";
+}).filter(Boolean);
+const finalBillNo = accountForm.billNo || selectedBillNos.join(", ");
+
+console.log("🔥 BILLS SELECTED:", accountForm.billIds);
+console.log("🔥 BILL NO:", finalBillNo);
+console.log("🔥 ALLOCATIONS:", accountForm.billAllocations);
+
   const finalAccountData = {
     firm_id: currentFirm.id,
     date: accountForm.date,
@@ -7354,7 +7382,7 @@ Thank You`;
     tds_name: accountForm.tdsName || "",
     tan_number: accountForm.tanNumber || "",
     tds_amount: String(accountForm.tdsAmount || 0),
-    bill_no: accountForm.billNo || "",
+    bill_no: finalBillNo,
     bill_ids: JSON.stringify(accountForm.billIds || []),
     bill_allocations: JSON.stringify(accountForm.billAllocations || {}),
     bill_tds: JSON.stringify(accountForm.billTds || {}),
@@ -7389,13 +7417,64 @@ Thank You`;
     alert("✅ Account Entry saved successfully.");
     setAccountForm(createEmptyAccount());
     setEditingAccount(null);
-    await loadAllData();
+// 🔥 Direct refresh — accounts turant update
+const { data: freshAccounts } = await supabase
+  .from('accounts')
+  .select('*')
+  .eq('firm_id', currentFirm.id);
+if (freshAccounts) setAccounts(freshAccounts);
   } catch (e) {
     console.error("❌ ERROR:", e);
     alert("❌ Error: " + e.message);
   }
 };
 
+
+// 🔥 EDIT ACCOUNT
+const editAccount = (account) => {
+  setEditingAccount(account);
+  setAccountForm({
+    id: account.id,
+    date: account.date || new Date().toISOString().slice(0, 10),
+    type: account.type || "RECEIPT",
+    partyName: account.party_name || account.partyName || "",
+    amount: account.amount || "",
+    paymentMode: account.payment_mode || account.paymentMode || "BANK",
+    referenceNo: account.reference_no || account.referenceNo || "",
+    billNo: account.bill_no || account.billNo || "",
+    billIds: Array.isArray(account.bill_ids) ? account.bill_ids : [],
+    billAllocations: account.bill_allocations || {},
+    billTds: account.bill_tds || {},
+    billDeductions: account.bill_deductions || {},
+    billNetAmounts: account.bill_net_amounts || {},
+    allocationType: account.allocation_type || "ON ACCOUNT",
+    tdsType: account.tds_type || "NO TDS",
+    tdsName: account.tds_name || "",
+    tanNumber: account.tan_number || "",
+    tdsAmount: account.tds_amount || "",
+    category: account.category || "OTHER",
+    remarks: account.remarks || "",
+    showBillSelector: false,
+  });
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+
+// 🔥 DELETE ACCOUNT
+const deleteAccount = async (id) => {
+  if (!window.confirm("Pakka delete karna hai?")) return;
+  try {
+    const { error } = await supabase
+      .from("accounts")
+      .delete()
+      .eq("id", id)
+      .eq("firm_id", currentFirm.id);
+    if (error) throw error;
+    alert("✅ Deleted!");
+    await loadAllData();
+  } catch (e) {
+    alert("❌ Error: " + e.message);
+  }
+};
   // =========================================================
   // ACCOUNTS SUMMARY
   // =========================================================
@@ -7433,20 +7512,21 @@ Thank You`;
   // =========================================================
 
   const renderAccountsPage = () => {
-    const filteredAccounts = accounts.filter((item) =>
-      `
-        ${item.date}
-        ${item.type}
-        ${item.partyName}
-        ${item.amount}
-        ${item.paymentMode}
-        ${item.referenceNo}
-        ${item.category}
-        ${item.remarks}
-      `
-        .toLowerCase()
-        .includes(accountSearch.toLowerCase())
-    );
+   const filteredAccounts = accounts.filter((item) =>
+  `
+    ${item.date || ""}
+    ${item.type || ""}
+    ${item.party_name || item.partyName || ""}
+    ${item.amount || ""}
+    ${item.payment_mode || item.paymentMode || ""}
+    ${item.reference_no || item.referenceNo || ""}
+    ${item.bill_no || item.billNo || ""}
+    ${item.category || ""}
+    ${item.remarks || ""}
+  `
+    .toLowerCase()
+    .includes(accountSearch.toLowerCase())
+);
 
     return (
   <>
@@ -7702,32 +7782,50 @@ Thank You`;
                 const selectedParty = String(accountForm.partyName).trim().toUpperCase();
                 let pendingItems = [];
 
-                // 🔥 SIRF BILLS (INVOICES) CHECK KARO
-                bills.forEach((bill) => {
-                  const billParty = String(bill.partyName || "").trim().toUpperCase();
-                  
-                  if (selectedParty === billParty) {
-                    const billAmount = Number(bill.subtotal || bill.total || 0);
-                    
-                    const adjusted = accounts.reduce((sum, account) => {
-                      if (account.id === editingAccount?.id) return sum;
-                      const allocation = account.billAllocations?.[bill.id];
-                      const tds = account.billTds?.[bill.id];
-                      const deduction = account.billDeductions?.[bill.id];
-                      return sum + Number(allocation || 0) + Number(tds || 0) + Number(deduction || 0);
-                    }, 0);
+               bills.forEach((bill) => {
+  const billParty = String(bill.partyName || "").trim().toUpperCase();
+  
+  if (selectedParty === billParty) {
+    const billAmount = Number(bill.subtotal || bill.total || 0);
+    const billIdStr = String(bill.id);
+    
+    const adjusted = accounts.reduce((sum, account) => {
+      if (account.id === editingAccount?.id) return sum;
+      
+      // 🔥 JSON string parse karo
+      let allocations = account.bill_allocations || account.billAllocations || {};
+      if (typeof allocations === "string") {
+        try { allocations = JSON.parse(allocations); } catch { allocations = {}; }
+      }
+      
+      let tdsMap = account.bill_tds || account.billTds || {};
+      if (typeof tdsMap === "string") {
+        try { tdsMap = JSON.parse(tdsMap); } catch { tdsMap = {}; }
+      }
+      
+      let deductions = account.bill_deductions || account.billDeductions || {};
+      if (typeof deductions === "string") {
+        try { deductions = JSON.parse(deductions); } catch { deductions = {}; }
+      }
 
-                    const pending = billAmount - adjusted;
-                    if (pending > 0.01) {
-                      pendingItems.push({
-                        ...bill,
-                        billAmount,
-                        alreadyAdjusted: adjusted,
-                        pending,
-                      });
-                    }
-                  }
-                });
+      const allocation = allocations?.[billIdStr] || allocations?.[bill.id];
+      const tdsVal = tdsMap?.[billIdStr] || tdsMap?.[bill.id];
+      const deductionVal = deductions?.[billIdStr] || deductions?.[bill.id];
+      
+      return sum + Number(allocation || 0) + Number(tdsVal || 0) + Number(deductionVal || 0);
+    }, 0);
+
+    const pending = billAmount - adjusted;
+    if (pending > 0.01) {
+      pendingItems.push({
+        ...bill,
+        billAmount,
+        alreadyAdjusted: adjusted,
+        pending,
+      });
+    }
+  }
+});
 
                 if (pendingItems.length === 0) {
                   return (
@@ -7756,30 +7854,44 @@ Thank You`;
                               const oldTds = prev.billTds || {};
                               const oldDeductions = prev.billDeductions || {};
 
-                              if (checked) {
-                                return {
-                                  ...prev,
-                                  billIds: [...oldIds, String(item.id)],
-                                  billAllocations: { ...oldAllocations, [item.id]: oldAllocations[item.id] || "" },
-                                  billTds: { ...oldTds, [item.id]: oldTds[item.id] || "" },
-                                  billDeductions: { ...oldDeductions, [item.id]: oldDeductions[item.id] || "" },
-                                };
-                              } else {
-                                const newIds = oldIds.filter((id) => id !== String(item.id));
-                                const newAllocations = { ...oldAllocations };
-                                const newTds = { ...oldTds };
-                                const newDeductions = { ...oldDeductions };
-                                delete newAllocations[item.id];
-                                delete newTds[item.id];
-                                delete newDeductions[item.id];
-                                return {
-                                  ...prev,
-                                  billIds: newIds,
-                                  billAllocations: newAllocations,
-                                  billTds: newTds,
-                                  billDeductions: newDeductions,
-                                };
-                              }
+                             if (checked) {
+  const newBillIds = [...oldIds, String(item.id)];
+  const selectedBillNos = newBillIds.map(id => {
+    const b = bills.find(x => String(x.id) === String(id));
+    return b?.billNo || "";
+  }).filter(Boolean);
+
+  return {
+    ...prev,
+    billIds: newBillIds,
+    billNo: selectedBillNos.join(", "),   // 🔥 YE LINE
+    billAllocations: { ...oldAllocations, [item.id]: oldAllocations[item.id] || "" },
+    billTds: { ...oldTds, [item.id]: oldTds[item.id] || "" },
+    billDeductions: { ...oldDeductions, [item.id]: oldDeductions[item.id] || "" },
+  };
+} else {
+  const newIds = oldIds.filter((id) => id !== String(item.id));
+  const selectedBillNos = newIds.map(id => {
+    const b = bills.find(x => String(x.id) === String(id));
+    return b?.billNo || "";
+  }).filter(Boolean);
+
+  const newAllocations = { ...oldAllocations };
+  const newTds = { ...oldTds };
+  const newDeductions = { ...oldDeductions };
+  delete newAllocations[item.id];
+  delete newTds[item.id];
+  delete newDeductions[item.id];
+
+  return {
+    ...prev,
+    billIds: newIds,
+    billNo: selectedBillNos.join(", "),   // 🔥 YE LINE
+    billAllocations: newAllocations,
+    billTds: newTds,
+    billDeductions: newDeductions,
+  };
+}
                             });
                           }}
                         />
@@ -8208,10 +8320,10 @@ Thank You`;
         <option value="">Select Party</option>
 
         {[...new Set(
-          accounts
-            .map((item) => item.partyName)
-            .filter(Boolean)
-        )].map((party) => (
+  accounts
+    .map((item) => item.party_name || item.partyName)
+    .filter(Boolean)
+)].map((party) => (
           <option key={party} value={party}>
             {party}
           </option>
@@ -8680,17 +8792,17 @@ Thank You`;
       ================================================= */
 
       const customerReceipts =
-        accounts
-          .filter(
-            (item) =>
-              item.type === "RECEIPT" &&
-              String(item.partyName || "")
-                .trim()
-                .toUpperCase() ===
-              String(customerName || "")
-                .trim()
-                .toUpperCase()
-          )
+  accounts
+    .filter(
+      (item) =>
+        item.type === "RECEIPT" &&
+        String(item.party_name || item.partyName || "")
+          .trim()
+          .toUpperCase() ===
+        String(customerName || "")
+          .trim()
+          .toUpperCase()
+    )
           .sort(
             (a, b) =>
               new Date(a.date) -
@@ -9163,18 +9275,18 @@ Thank You`;
   {ledgerParty && (() => {
 
     const partyEntries = accounts
-      .filter(
-        (item) =>
-          String(item.partyName || "")
-            .trim()
-            .toUpperCase() ===
-          ledgerParty.trim().toUpperCase()
-      )
-      .sort(
-        (a, b) =>
-          new Date(a.date) -
-          new Date(b.date)
-      );
+  .filter(
+    (item) =>
+      String(item.party_name || item.partyName || "")
+        .trim()
+        .toUpperCase() ===
+      ledgerParty.trim().toUpperCase()
+  )
+  .sort(
+    (a, b) =>
+      new Date(a.date) -
+      new Date(b.date)
+  );
 
 
     let balance = 0;
@@ -9439,7 +9551,8 @@ Thank You`;
                   <th>Category</th>
                   <th>Mode</th>
                   <th>Reference</th>
-                  <th>Money Receipt</th>
+                  <th>Money Receipt</th> 
+                  <th>Bill No</th>           
                   <th>Amount</th>
                   <th>Action</th>
                 </tr>
@@ -9469,32 +9582,34 @@ Thank You`;
                       </td>
 
                       <td>
-                        <strong>
-                          {item.partyName}
-                        </strong>
-                      </td>
+  <strong>
+    {item.party_name || item.partyName || "-"}
+  </strong>
+</td>
 
-                      <td>
-                        {item.category}
-                      </td>
+<td>
+  {item.category || "-"}
+</td>
 
-                      <td>
-                        {item.paymentMode}
-                      </td>
+<td>
+  {item.payment_mode || item.paymentMode || "-"}
+</td>
 
-                      <td>
-                        {item.referenceNo || "-"}
-                      </td>
+<td>
+  {item.reference_no || item.referenceNo || "-"}
+</td>
 
-                      <td>
-                        {item.type === "RECEIPT"
-                          ? (
-                              <strong>
-                                {item.moneyReceiptNo || "-"}
-                              </strong>
-                            )
-                          : "-"}
-                      </td>
+<td>
+  {item.type === "RECEIPT"
+    ? (
+        <strong>
+          {item.money_receipt_no || item.moneyReceiptNo || "-"}
+        </strong>
+      )
+    : "-"}
+</td>
+
+<td>{item.bill_no || item.billNo || "-"}</td>
 
                       <td>
                         ₹{money(item.amount)}
@@ -9513,13 +9628,225 @@ Thank You`;
 
                         {item.type === "RECEIPT" && (
                           <button
-                            className="greenBtn"
-                            onClick={() =>
-                              setPrintMoneyReceipt(item)
-                            }
-                          >
-                            PRINT RECEIPT
-                          </button>
+  className="greenBtn"
+  onClick={() => {
+    const r = item;
+    const partyName = r.party_name || r.partyName || "-";
+    const receiptNo = r.money_receipt_no || r.moneyReceiptNo || "-";
+    const mode = r.payment_mode || r.paymentMode || "-";
+    const refNo = r.reference_no || r.referenceNo || "-";
+    const billNo = r.bill_no || r.billNo || "-";
+    const amount = Number(r.amount || 0).toLocaleString('en-IN');
+    const dateStr = r.date ? r.date.split('-').reverse().join('/') : "-";
+    const remarks = r.remarks || "-";
+
+    // Customer ka address aur GSTIN nikaalo
+    const cust = customers.find(c => c.name === partyName);
+    const custAddress = cust?.address || "-";
+    const custGst = cust?.gst || "-";
+
+    // 🔥 BILL DETAILS PARSE KARO (JSON string ya object dono handle)
+    let billIds = r.bill_ids || r.billIds || [];
+    if (typeof billIds === "string") {
+      try { billIds = JSON.parse(billIds); } catch { billIds = []; }
+    }
+
+    let billAllocations = r.bill_allocations || r.billAllocations || {};
+    if (typeof billAllocations === "string") {
+      try { billAllocations = JSON.parse(billAllocations); } catch { billAllocations = {}; }
+    }
+
+    let billTds = r.bill_tds || r.billTds || {};
+    if (typeof billTds === "string") {
+      try { billTds = JSON.parse(billTds); } catch { billTds = {}; }
+    }
+
+    let billDeductions = r.bill_deductions || r.billDeductions || {};
+    if (typeof billDeductions === "string") {
+      try { billDeductions = JSON.parse(billDeductions); } catch { billDeductions = {}; }
+    }
+
+    // 🔥 Bill rows banao
+    let billRowsHtml = "";
+    if (Array.isArray(billIds) && billIds.length > 0) {
+      billIds.forEach((billId) => {
+        const bill = bills.find(b => String(b.id) === String(billId));
+        const bNo = bill?.billNo || billId;
+        const bDate = bill?.date ? bill.date.split('-').reverse().join('/') : "-";
+        const adj = Number(billAllocations[billId] || 0).toLocaleString('en-IN');
+        const tdsVal = Number(billTds[billId] || 0).toLocaleString('en-IN');
+        const dedVal = Number(billDeductions[billId] || 0).toLocaleString('en-IN');
+
+        billRowsHtml += `
+          <tr>
+            <td>${bNo}</td>
+            <td>${bDate}</td>
+            <td style="text-align:right;">₹${adj}</td>
+            <td style="text-align:right;">₹${tdsVal}</td>
+            <td style="text-align:right;">₹${dedVal}</td>
+          </tr>
+        `;
+      });
+    }
+
+    const firmName = currentFirm?.firm_name || COMPANY.name;
+    const firmAddr = currentFirm?.address || COMPANY.address;
+    const firmMobile = currentFirm?.mobile || COMPANY.mobile;
+    const firmGst = currentFirm?.gst || COMPANY.gst;
+    const firmState = currentFirm?.state || COMPANY.state;
+    const firmEmail = currentFirm?.email || COMPANY.email;
+
+    const printWin = window.open('', '_blank', 'width=1000,height=800');
+    if (!printWin) { alert("Popup blocked!"); return; }
+
+    printWin.document.write(`
+      <html>
+        <head>
+          <title>Money Receipt - ${receiptNo}</title>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 30px; color: #000; max-width: 800px; margin: 0 auto; }
+            .header { text-align: center; margin-bottom: 20px; }
+            .header h1 { margin: 0; font-size: 22px; text-transform: uppercase; color: #000; }
+            .header p { margin: 3px 0; font-size: 12px; }
+            .header hr { border: 1.5px solid #000; margin: 15px 0; }
+            .title { text-align: center; font-size: 18px; font-weight: bold; letter-spacing: 2px; margin: 5px 0; }
+            .subtitle { text-align: center; font-size: 11px; color: #555; margin-bottom: 20px; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
+            .box-table td, .box-table th { border: 1px solid #000; padding: 8px; font-size: 13px; }
+            .box-table th { background: #f0f0f0; text-align: center; }
+            .label { font-weight: bold; }
+            .amount-row { font-weight: bold; background: #f0f0f0; }
+            .remarks-box { border: 1px solid #000; padding: 15px; text-align: center; margin-bottom: 40px; }
+            .remarks-box .title { font-size: 12px; margin-bottom: 5px; }
+            .signatures { display: flex; justify-content: space-between; margin-top: 50px; text-align: center; font-size: 12px; }
+            .signatures div { width: 30%; }
+            .sig-line { margin-top: 40px; }
+            .footer { text-align: center; font-size: 10px; color: #666; margin-top: 30px; }
+            .split { display: flex; border: 1px solid #000; margin-bottom: 15px; }
+            .split > div { padding: 10px; width: 50%; }
+            .split > div:first-child { border-right: 1px solid #000; }
+            .split-head { background: #f0f0f0; font-weight: bold; font-size: 12px; padding: 6px 10px; border-bottom: 1px solid #000; }
+          </style>
+        </head>
+        <body>
+
+          <!-- HEADER -->
+          <div class="header">
+            <h1>${firmName}</h1>
+            <p>${firmAddr}</p>
+            <p>Mobile: ${firmMobile}</p>
+            <p>GSTIN/UIN: ${firmGst} | State: ${firmState}</p>
+            <p>E-Mail: ${firmEmail}</p>
+            <hr/>
+            <div class="title">MONEY RECEIPT</div>
+            <div class="subtitle">PAYMENT RECEIPT / ACKNOWLEDGEMENT</div>
+          </div>
+
+          <!-- RECEIPT NO & DATE BOX -->
+          <table class="box-table">
+            <tr>
+              <td style="width: 25%;" class="label">Money Receipt No.</td>
+              <td style="width: 25%;"><strong>${receiptNo}</strong></td>
+              <td style="width: 25%; text-align: right;" class="label">Receipt Date</td>
+              <td style="width: 25%; text-align: right;">${dateStr}</td>
+            </tr>
+            <tr>
+              <td class="label">Payment Mode</td>
+              <td colspan="3">${mode}</td>
+            </tr>
+          </table>
+
+          <!-- RECEIVED FROM & REFERENCE -->
+          <div class="split">
+            <div>
+              <div class="split-head">RECEIVED FROM</div>
+              <div>
+                <strong>${partyName}</strong><br/>
+                <span style="font-size: 12px;">Address: ${custAddress}</span><br/>
+                <span style="font-size: 12px;">GSTIN: ${custGst}</span>
+              </div>
+            </div>
+            <div>
+              <div class="split-head">REFERENCE</div>
+              <div>
+                <strong>${refNo}</strong>
+                ${billNo !== "-" ? `<br/><span style="font-size:12px;"><strong>Bill No:</strong> ${billNo}</span>` : ""}
+              </div>
+            </div>
+          </div>
+
+          <!-- PARTICULARS & AMOUNT -->
+          <table class="box-table">
+            <thead>
+              <tr>
+                <th style="text-align: left; width: 70%;">PARTICULAR</th>
+                <th style="text-align: right; width: 30%;">AMOUNT</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Payment / Receipt Amount</td>
+                <td style="text-align: right; font-weight: bold;">₹${amount}</td>
+              </tr>
+              <tr class="amount-row">
+                <td>TOTAL RECEIVED</td>
+                <td style="text-align: right;">₹${amount}</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <!-- 🔥 BILL WISE DETAILS TABLE (Naya) -->
+          ${billRowsHtml ? `
+          <table class="box-table">
+            <thead>
+              <tr>
+                <th style="text-align:left;">Bill No.</th>
+                <th style="text-align:left;">Bill Date</th>
+                <th style="text-align:right;">Adjust Amt</th>
+                <th style="text-align:right;">TDS</th>
+                <th style="text-align:right;">Deduction</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${billRowsHtml}
+            </tbody>
+          </table>
+          ` : ""}
+
+          <!-- REMARKS -->
+          <div class="remarks-box">
+            <div class="title">REMARKS</div>
+            <div>${remarks}</div>
+          </div>
+
+          <!-- SIGNATURES -->
+          <div class="signatures">
+            <div>
+              <div>RECEIVED BY</div>
+              <div class="sig-line">Signature</div>
+            </div>
+            <div>
+              <div>PARTY</div>
+              <div class="sig-line">Signature</div>
+            </div>
+            <div>
+              <div>FOR ${firmName}</div>
+              <div class="sig-line">Authorized Signatory</div>
+            </div>
+          </div>
+
+          <div class="footer">This is a computer generated Money Receipt.</div>
+
+        </body>
+      </html>
+    `);
+    printWin.document.close();
+    printWin.focus();
+    printWin.print();
+  }}
+>
+  PRINT RECEIPT
+</button>
                         )}
 
                        // Ab aisa karo:
@@ -9545,6 +9872,347 @@ Thank You`;
           </div>
 
         </div>
+
+        {/* 🔥 FIXED MONEY RECEIPT PRINT MODAL */}
+        {printMoneyReceipt && (
+          <div style={{
+            position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+            background: 'rgba(0,0,0,0.7)', zIndex: 9999,
+            display: 'flex', justifyContent: 'center', alignItems: 'center',
+            padding: '20px'
+          }}>
+            <div style={{
+              background: 'white', padding: '20px', borderRadius: '8px',
+              maxWidth: '850px', width: '100%', maxHeight: '95vh', overflow: 'auto'
+            }}>
+              
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '15px' }}>
+                <h3 style={{ margin: 0 }}>Money Receipt Preview</h3>
+                <button className="grayBtn" onClick={() => setPrintMoneyReceipt(null)}>✕ CLOSE</button>
+              </div>
+
+              <div id="money-receipt-print" style={{ padding: '30px', border: '2px solid #000', color: '#000', background: '#fff' }}>
+                
+                <div style={{ textAlign: 'center', marginBottom: '20px' }}>
+                  <h1 style={{ margin: 0, fontSize: '22px', textTransform: 'uppercase' }}>
+                    {currentFirm?.firm_name || COMPANY.name}
+                  </h1>
+                  <p style={{ margin: '5px 0', fontSize: '12px' }}>{currentFirm?.address || COMPANY.address}</p>
+                  <p style={{ margin: '2px 0', fontSize: '12px' }}>Mobile: {currentFirm?.mobile || COMPANY.mobile}</p>
+                  <p style={{ margin: '2px 0', fontSize: '12px' }}>GSTIN/UIN: {currentFirm?.gst || COMPANY.gst} | State: {currentFirm?.state || COMPANY.state}</p>
+                  <p style={{ margin: '2px 0', fontSize: '12px' }}>E-Mail: {currentFirm?.email || COMPANY.email}</p>
+                  <hr style={{ border: '1px solid #000', margin: '15px 0' }} />
+                  <h2 style={{ margin: '5px 0', fontSize: '18px', letterSpacing: '2px' }}>MONEY RECEIPT</h2>
+                  <p style={{ margin: 0, fontSize: '11px', color: '#555' }}>PAYMENT RECEIPT / ACKNOWLEDGEMENT</p>
+                </div>
+
+                <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid #000', marginBottom: '15px' }}>
+                  <tbody>
+                    <tr>
+                      <td style={{ padding: '8px', fontWeight: 'bold', width: '25%' }}>Money Receipt No.</td>
+                      <td style={{ padding: '8px', width: '25%' }}>
+                        <strong>{printMoneyReceipt.money_receipt_no || printMoneyReceipt.moneyReceiptNo || "-"}</strong>
+                      </td>
+                      <td style={{ padding: '8px', fontWeight: 'bold', width: '25%' }}>Receipt Date</td>
+                      <td style={{ padding: '8px' }}>{formatDate(printMoneyReceipt.date)}</td>
+                    </tr>
+                    <tr>
+                      <td style={{ padding: '8px', fontWeight: 'bold' }}>Payment Mode</td>
+                      <td style={{ padding: '8px' }} colSpan={3}>
+                        {printMoneyReceipt.payment_mode || printMoneyReceipt.paymentMode || "-"}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid #000', marginBottom: '15px' }}>
+                  <thead>
+                    <tr style={{ background: '#f0f0f0', borderBottom: '1px solid #000' }}>
+                      <th style={{ padding: '8px', textAlign: 'left', width: '50%' }}>RECEIVED FROM</th>
+                      <th style={{ padding: '8px', textAlign: 'left', width: '50%' }}>REFERENCE</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td style={{ padding: '10px', verticalAlign: 'top' }}>
+                        <strong>{printMoneyReceipt.party_name || printMoneyReceipt.partyName || "-"}</strong>
+                        {(() => {
+                          const pName = printMoneyReceipt.party_name || printMoneyReceipt.partyName;
+                          const cust = customers.find(c => c.name === pName);
+                          return (
+                            <div style={{ fontSize: '12px', marginTop: '5px' }}>
+                              <div>Address: {cust?.address || "-"}</div>
+                              <div>GSTIN: {cust?.gst || "-"}</div>
+                            </div>
+                          );
+                        })()}
+                      </td>
+                      <td style={{ padding: '10px', verticalAlign: 'top' }}>
+                        <strong>{printMoneyReceipt.reference_no || printMoneyReceipt.referenceNo || "-"}</strong>
+                        {(printMoneyReceipt.bill_no || printMoneyReceipt.billNo) && (
+                          <div style={{ fontSize: '12px', marginTop: '5px' }}>
+                            Bill No: {printMoneyReceipt.bill_no || printMoneyReceipt.billNo}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <table style={{ width: '100%', borderCollapse: 'collapse', border: '1px solid #000', marginBottom: '15px' }}>
+                  <thead>
+                    <tr style={{ background: '#f0f0f0', borderBottom: '1px solid #000' }}>
+                      <th style={{ padding: '8px', textAlign: 'left' }}>PARTICULAR</th>
+                      <th style={{ padding: '8px', textAlign: 'right', width: '30%' }}>AMOUNT</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td style={{ padding: '10px' }}>Payment / Receipt Amount</td>
+                      <td style={{ padding: '10px', textAlign: 'right', fontWeight: 'bold' }}>
+                        ₹{money(printMoneyReceipt.amount)}
+                      </td>
+                    </tr>
+                    <tr style={{ background: '#f0f0f0', borderTop: '1px solid #000', fontWeight: 'bold' }}>
+                      <td style={{ padding: '8px' }}>TOTAL RECEIVED</td>
+                      <td style={{ padding: '8px', textAlign: 'right' }}>₹{money(printMoneyReceipt.amount)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <div style={{ border: '1px solid #000', padding: '10px', textAlign: 'center', marginBottom: '40px' }}>
+                  <div style={{ fontWeight: 'bold', fontSize: '12px', marginBottom: '5px' }}>REMARKS</div>
+                  <div>{printMoneyReceipt.remarks || "-"}</div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '50px', fontSize: '12px', textAlign: 'center' }}>
+                  <div>
+                    <div>RECEIVED BY</div>
+                    <div style={{ marginTop: '40px' }}>Signature</div>
+                  </div>
+                  <div>
+                    <div>PARTY</div>
+                    <div style={{ marginTop: '40px' }}>Signature</div>
+                  </div>
+                  <div>
+                    <div>FOR {currentFirm?.firm_name || COMPANY.name}</div>
+                    <div style={{ marginTop: '40px' }}>Authorized Signatory</div>
+                  </div>
+                </div>
+
+              </div>
+
+              <div style={{ marginTop: '20px', textAlign: 'center' }}>
+                <button
+                  className="greenBtn"
+                  onClick={() => {
+                    const printContent = document.getElementById('money-receipt-print').innerHTML;
+                    const printWindow = window.open('', '_blank');
+                    printWindow.document.write(`
+                      <html>
+                        <head><title>Money Receipt</title></head>
+                        <body style="font-family: Arial; padding: 20px;">${printContent}</body>
+                      </html>
+                    `);
+                    printWindow.document.close();
+                    printWindow.print();
+                  }}
+                >
+                  🖨️ PRINT RECEIPT
+                </button>
+              </div>
+
+            </div>
+          </div>
+        )}
+
+        {/* 🔥 MONEY RECEIPT PRINT MODAL */}
+{printMoneyReceipt && (
+  <div style={{
+    position: 'fixed',
+    top: 0, left: 0, right: 0, bottom: 0,
+    background: 'rgba(0,0,0,0.6)',
+    zIndex: 9999,
+    display: 'flex',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: '20px'
+  }}>
+    <div style={{
+      background: 'white',
+      padding: '30px',
+      borderRadius: '10px',
+      maxWidth: '800px',
+      width: '100%',
+      maxHeight: '90vh',
+      overflow: 'auto'
+    }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '20px' }}>
+        <h2>Money Receipt</h2>
+        <button
+          className="grayBtn"
+          onClick={() => setPrintMoneyReceipt(null)}
+        >
+          ✕ CLOSE
+        </button>
+      </div>
+
+      <div id="money-receipt-print" style={{ padding: '20px', border: '2px solid #102a43' }}>
+        <div style={{ textAlign: 'center', marginBottom: '20px' }}>
+          <h2 style={{ margin: 0 }}>{COMPANY.name}</h2>
+          <p style={{ margin: '5px 0', fontSize: '12px' }}>{COMPANY.address}</p>
+          <p style={{ margin: '5px 0', fontSize: '12px' }}>
+            Mobile: {COMPANY.mobile} | GST: {COMPANY.gst}
+          </p>
+        </div>
+
+        <h3 style={{ textAlign: 'center', borderTop: '2px solid #102a43', borderBottom: '2px solid #102a43', padding: '10px' }}>
+          MONEY RECEIPT
+        </h3>
+
+        <table style={{ width: '100%', marginTop: '20px', borderCollapse: 'collapse' }}>
+          <tbody>
+            <tr>
+              <td style={{ padding: '8px', fontWeight: 'bold', width: '40%' }}>Receipt No.</td>
+              <td style={{ padding: '8px' }}>
+                {printMoneyReceipt.money_receipt_no || printMoneyReceipt.moneyReceiptNo || "-"}
+              </td>
+            </tr>
+            <tr>
+              <td style={{ padding: '8px', fontWeight: 'bold' }}>Date</td>
+              <td style={{ padding: '8px' }}>{formatDate(printMoneyReceipt.date)}</td>
+            </tr>
+            <tr>
+              <td style={{ padding: '8px', fontWeight: 'bold' }}>Party Name</td>
+              <td style={{ padding: '8px' }}>
+                {printMoneyReceipt.party_name || printMoneyReceipt.partyName || "-"}
+              </td>
+            </tr>
+            <tr>
+              <td style={{ padding: '8px', fontWeight: 'bold' }}>Amount</td>
+              <td style={{ padding: '8px', fontSize: '18px', fontWeight: 'bold' }}>
+                ₹{money(printMoneyReceipt.amount)}
+              </td>
+            </tr>
+            <tr>
+              <td style={{ padding: '8px', fontWeight: 'bold' }}>Payment Mode</td>
+              <td style={{ padding: '8px' }}>
+                {printMoneyReceipt.payment_mode || printMoneyReceipt.paymentMode || "-"}
+              </td>
+            </tr>
+            <tr>
+              <td style={{ padding: '8px', fontWeight: 'bold' }}>Reference No.</td>
+              <td style={{ padding: '8px' }}>
+                {printMoneyReceipt.reference_no || printMoneyReceipt.referenceNo || "-"}
+              </td>
+            </tr>
+            <tr>
+              <td style={{ padding: '8px', fontWeight: 'bold' }}>Bill No.</td>
+              <td style={{ padding: '8px' }}>
+                {printMoneyReceipt.bill_no || printMoneyReceipt.billNo || "-"}
+              </td>
+            </tr>
+            <tr>
+              <td style={{ padding: '8px', fontWeight: 'bold' }}>Category</td>
+              <td style={{ padding: '8px' }}>
+                {printMoneyReceipt.category || "-"}
+              </td>
+            </tr>
+            <tr>
+              <td style={{ padding: '8px', fontWeight: 'bold' }}>Remarks</td>
+              <td style={{ padding: '8px' }}>
+                {printMoneyReceipt.remarks || "-"}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+
+        {(() => {
+          let billIds = printMoneyReceipt.bill_ids || printMoneyReceipt.billIds || [];
+          if (typeof billIds === "string") {
+            try { billIds = JSON.parse(billIds); } catch { billIds = []; }
+          }
+          let billAllocations = printMoneyReceipt.bill_allocations || printMoneyReceipt.billAllocations || {};
+          if (typeof billAllocations === "string") {
+            try { billAllocations = JSON.parse(billAllocations); } catch { billAllocations = {}; }
+          }
+          let billTds = printMoneyReceipt.bill_tds || printMoneyReceipt.billTds || {};
+          if (typeof billTds === "string") {
+            try { billTds = JSON.parse(billTds); } catch { billTds = {}; }
+          }
+          let billDeductions = printMoneyReceipt.bill_deductions || printMoneyReceipt.billDeductions || {};
+          if (typeof billDeductions === "string") {
+            try { billDeductions = JSON.parse(billDeductions); } catch { billDeductions = {}; }
+          }
+
+          if (!Array.isArray(billIds) || billIds.length === 0) return null;
+
+          return (
+            <div style={{ marginTop: '20px' }}>
+              <h4>Bill Details</h4>
+              <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                <thead>
+                  <tr style={{ background: '#102a43', color: 'white' }}>
+                    <th style={{ padding: '8px', border: '1px solid #ccc' }}>Bill No.</th>
+                    <th style={{ padding: '8px', border: '1px solid #ccc' }}>Adjust</th>
+                    <th style={{ padding: '8px', border: '1px solid #ccc' }}>TDS</th>
+                    <th style={{ padding: '8px', border: '1px solid #ccc' }}>Deduction</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {billIds.map((billId) => {
+                    const bill = bills.find(b => String(b.id) === String(billId));
+                    return (
+                      <tr key={billId}>
+                        <td style={{ padding: '8px', border: '1px solid #ccc' }}>
+                          {bill?.billNo || billId}
+                        </td>
+                        <td style={{ padding: '8px', border: '1px solid #ccc' }}>
+                          ₹{money(billAllocations[billId] || 0)}
+                        </td>
+                        <td style={{ padding: '8px', border: '1px solid #ccc' }}>
+                          ₹{money(billTds[billId] || 0)}
+                        </td>
+                        <td style={{ padding: '8px', border: '1px solid #ccc' }}>
+                          ₹{money(billDeductions[billId] || 0)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
+
+        <div style={{ marginTop: '40px', textAlign: 'right' }}>
+          <p style={{ margin: 0 }}>For {COMPANY.name}</p>
+          <p style={{ margin: '30px 0 0', fontStyle: 'italic' }}>Authorized Signatory</p>
+        </div>
+      </div>
+
+      <div style={{ marginTop: '20px', textAlign: 'center' }}>
+        <button
+          className="greenBtn"
+          onClick={() => {
+            const printContent = document.getElementById('money-receipt-print').innerHTML;
+            const printWindow = window.open('', '_blank');
+            printWindow.document.write(`
+              <html>
+                <head><title>Money Receipt</title></head>
+                <body style="font-family: Arial; padding: 20px;">${printContent}</body>
+              </html>
+            `);
+            printWindow.document.close();
+            printWindow.print();
+          }}
+        >
+          🖨️ PRINT
+        </button>
+      </div>
+    </div>
+  </div>
+)}
       </>
     );
   };
@@ -11919,17 +12587,17 @@ const pendingBilties = bilties.filter((item) => {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredAccounts.filter(item => item.type === "RECEIPT").map((item) => (
-                    <tr key={item.id}>
-                      <td>{formatDate(item.date)}</td>
-                      <td><strong>{item.moneyReceiptNo || "-"}</strong></td>
-                      <td>{item.partyName}</td>
-                      <td>{item.paymentMode}</td>
-                      <td>{item.referenceNo || "-"}</td>
-                      <td>₹{money(item.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
+  {filteredAccounts.filter(item => item.type === "RECEIPT").map((item) => (
+    <tr key={item.id}>
+      <td>{formatDate(item.date)}</td>
+      <td><strong>{item.money_receipt_no || item.moneyReceiptNo || "-"}</strong></td>
+      <td>{item.party_name || item.partyName || "-"}</td>
+      <td>{item.payment_mode || item.paymentMode || "-"}</td>
+      <td>{item.reference_no || item.referenceNo || "-"}</td>
+      <td>₹{money(item.amount)}</td>
+    </tr>
+  ))}
+</tbody>
               </table>
             </div>
           </div>
@@ -12836,23 +13504,25 @@ const challanBiltyDeduction = Number(item.lhbOther || 0);
                     <th>Deduction</th>
                   </tr>
                 </thead>
-                <tbody>
-                  {filteredAccounts.map((item) => {
-                    const tds = Object.values(item.billTds || {}).reduce((sum, value) => sum + Number(value || 0), 0);
-                    const deduction = Object.values(item.billDeductions || {}).reduce((sum, value) => sum + Number(value || 0), 0);
-                    return (
-                      <tr key={item.id}>
-                        <td>{formatDate(item.date)}</td>
-                        <td>{item.partyName}</td>
-                        <td>{item.billNo || "-"}</td>
-                        <td>{item.referenceNo || "-"}</td>
-                        <td>₹{money(item.amount)}</td>
-                        <td>₹{money(tds)}</td>
-                        <td>₹{money(deduction)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
+               <tbody>
+  {filteredAccounts.map((item) => {
+    const tdsMap = item.bill_tds || item.billTds || {};
+    const deductionMap = item.bill_deductions || item.billDeductions || {};
+    const tds = Object.values(tdsMap).reduce((sum, value) => sum + Number(value || 0), 0);
+    const deduction = Object.values(deductionMap).reduce((sum, value) => sum + Number(value || 0), 0);
+    return (
+      <tr key={item.id}>
+        <td>{formatDate(item.date)}</td>
+        <td>{item.party_name || item.partyName || "-"}</td>
+        <td>{item.bill_no || item.billNo || "-"}</td>
+        <td>{item.reference_no || item.referenceNo || "-"}</td>
+        <td>₹{money(item.amount)}</td>
+        <td>₹{money(tds)}</td>
+        <td>₹{money(deduction)}</td>
+      </tr>
+    );
+  })}
+</tbody>
               </table>
             </div>
           </div>
