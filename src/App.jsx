@@ -12629,8 +12629,12 @@ const pendingBilties = bilties.filter((item) => {
             return true;
           });
 
-          // 2. Har Bilty ke liye data calculate karo
-          const rows = filteredForBkg.map((bilty) => {
+                   // 2. 🔥 BILL-WISE GROUPING (Multi-Bilty Bill = 1 Row)
+          const billGroups = {};
+          const noBillRows = [];
+
+          filteredForBkg.forEach((bilty) => {
+            // Linked Trip dhoondo
             const linkedTrip = trips.find(
               (t) =>
                 String(t.biltyId) === String(bilty.id) ||
@@ -12640,6 +12644,7 @@ const pendingBilties = bilties.filter((item) => {
                   String(bilty.bilty || "").trim().toUpperCase()
             );
 
+            // Linked Bill dhoondo
             const linkedBill = bills.find(
               (b) =>
                 String(b.biltyNo || "").trim().toUpperCase() ===
@@ -12654,19 +12659,6 @@ const pendingBilties = bilties.filter((item) => {
 
             const bkgAmount = Number(bilty.freight || 0);
 
-// 🔥 BILL AMOUNT WITHOUT GST (Subtotal use karo, total nahi)
-let billAmount = 0;
-if (linkedBill) {
-  if (linkedBill.subtotal !== undefined && linkedBill.subtotal !== null && linkedBill.subtotal !== "") {
-    billAmount = Number(linkedBill.subtotal || 0);
-  } else if (Array.isArray(linkedBill.items)) {
-    // Fallback: items ka sum
-    billAmount = linkedBill.items.reduce((sum, it) => sum + Number(it.amount || 0), 0);
-  }
-}
-
-const diff = billAmount - bkgAmount;
-
             const haltingAdd = Number(linkedTrip?.haltingAddition || 0);
             const haltingDed = Number(linkedTrip?.haltingDeduction || 0);
             const haltingNet = haltingAdd - haltingDed;
@@ -12675,22 +12667,101 @@ const diff = billAmount - bkgAmount;
             const otherDed = Number(linkedTrip?.otherDeduction || 0);
             const totalDeduction = damageDed + otherDed + haltingDed;
 
-            return {
-              biltyNo: bilty.bilty,
-              billNo: linkedBill?.billNo || "-",
-              partyName: bilty.consignor || "-",
-              truckNo: linkedTrip?.vehicleNo || bilty.vehicle || "-",
-              from: bilty.pickup || "-",
-              to: bilty.delivery || "-",
-              billAmount,
-              bkgAmount,
-              diff,
-              halting: haltingNet,
-              deduction: totalDeduction,
-              hasBill: !!linkedBill,
-            };
+            if (linkedBill) {
+              const billKey = String(linkedBill.id || linkedBill.billNo).trim();
+
+              if (!billGroups[billKey]) {
+                // 🔥 BILL AMOUNT WITHOUT GST (Subtotal use karo)
+                let billAmtWithoutGST = 0;
+                if (
+                  linkedBill.subtotal !== undefined &&
+                  linkedBill.subtotal !== null &&
+                  linkedBill.subtotal !== ""
+                ) {
+                  billAmtWithoutGST = Number(linkedBill.subtotal || 0);
+                } else if (Array.isArray(linkedBill.items)) {
+                  billAmtWithoutGST = linkedBill.items.reduce(
+                    (sum, it) => sum + Number(it.amount || 0),
+                    0
+                  );
+                }
+
+                billGroups[billKey] = {
+                  biltyNos: [],
+                  billNo: linkedBill.billNo || "-",
+                  partyName: linkedBill.partyName || bilty.consignor || "-",
+                  truckNos: [],
+                  fromToList: [],
+                  billAmount: billAmtWithoutGST,
+                  bkgAmount: 0,
+                  halting: 0,
+                  deduction: 0,
+                  hasBill: true,
+                };
+              }
+
+              const group = billGroups[billKey];
+
+              // Bilty No add karo (duplicate na ho)
+              if (bilty.bilty && !group.biltyNos.includes(bilty.bilty)) {
+                group.biltyNos.push(bilty.bilty);
+              }
+
+              // Truck No add karo
+              const truck = linkedTrip?.vehicleNo || bilty.vehicle || "";
+              if (truck && !group.truckNos.includes(truck)) {
+                group.truckNos.push(truck);
+              }
+
+              // Route add karo
+              const route = `${bilty.pickup || "-"} → ${bilty.delivery || "-"}`;
+              if (!group.fromToList.includes(route)) {
+                group.fromToList.push(route);
+              }
+
+              // Amounts add karo
+              group.bkgAmount += bkgAmount;
+              group.halting += haltingNet;
+              group.deduction += totalDeduction;
+            } else {
+              // Bill nahi bana to alag row
+              noBillRows.push({
+                biltyNos: [bilty.bilty],
+                billNo: "-",
+                partyName: bilty.consignor || "-",
+                truckNos: [linkedTrip?.vehicleNo || bilty.vehicle || "-"],
+                fromToList: [
+                  `${bilty.pickup || "-"} → ${bilty.delivery || "-"}`,
+                ],
+                billAmount: 0,
+                bkgAmount,
+                halting: haltingNet,
+                deduction: totalDeduction,
+                hasBill: false,
+              });
+            }
           });
 
+          // Final rows banao
+          const rows = [
+            ...Object.values(billGroups).map((g) => ({
+              ...g,
+              biltyNo: g.biltyNos.join(", "),
+              truckNo: g.truckNos.join(", "),
+              from: g.fromToList.join(" | "),
+              to: "",
+              diff: g.billAmount - g.bkgAmount,
+            })),
+            ...noBillRows.map((g) => ({
+              ...g,
+              biltyNo: g.biltyNos.join(", "),
+              truckNo: g.truckNos.join(", "),
+              from: g.fromToList.join(" | "),
+              to: "",
+              diff: 0 - g.bkgAmount,
+            })),
+          ];
+          
           // 3. Grand totals
           const grandBill = rows.reduce((s, r) => s + r.billAmount, 0);
           const grandBkg = rows.reduce((s, r) => s + r.bkgAmount, 0);
