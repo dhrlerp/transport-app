@@ -12132,6 +12132,27 @@ const pendingBilties = bilties.filter((item) => {
               🤝 Broker Reports
             </button>
 
+            {/* 🔥 NAYA: BILL VS BOOKING REPORT BUTTON */}
+            <button
+              type="button"
+              className={reportType === "BILL_VS_BKG" ? "blueBtn" : ""}
+              onClick={() => { setReportType("BILL_VS_BKG"); resetReportFilters(); }}
+              style={{
+                padding: '14px 18px',
+                borderRadius: '8px',
+                border: '2px solid #6b21a8',
+                background: reportType === "BILL_VS_BKG" ? '#6b21a8' : 'white',
+                color: reportType === "BILL_VS_BKG" ? 'white' : '#6b21a8',
+                fontWeight: '700',
+                fontSize: '13px',
+                cursor: 'pointer',
+                transition: 'all 0.2s',
+                textAlign: 'center'
+              }}
+            >
+              ⚖️ Bill vs Booking
+            </button>
+
             <button
               type="button"
               className={reportType === "BILL" ? "blueBtn" : ""}
@@ -12571,6 +12592,300 @@ const pendingBilties = bilties.filter((item) => {
             </div>
           </div>
         )}
+
+        {/* ===================================================== */}
+        {/* BILL VS BOOKING REPORT */}
+        {/* ===================================================== */}
+        {reportType === "BILL_VS_BKG" && (() => {
+          // 1. Filter bilties by date, customer, search
+          const filteredForBkg = bilties.filter((item) => {
+            if (reportFromDate && item.date < reportFromDate) return false;
+            if (reportToDate && item.date > reportToDate) return false;
+
+            if (reportPeriod === "MONTH" && reportFromDate) {
+              const itemMonth = item.date?.slice(0, 7);
+              const filterMonth = reportFromDate.slice(0, 7);
+              if (itemMonth !== filterMonth) return false;
+            }
+            if (reportPeriod === "YEAR" && reportFromDate) {
+              const itemYear = item.date?.slice(0, 4);
+              const filterYear = reportFromDate.slice(0, 4);
+              if (itemYear !== filterYear) return false;
+            }
+
+            if (reportCustomer) {
+              const cust = String(reportCustomer).trim().toUpperCase();
+              const consignor = String(item.consignor || "").trim().toUpperCase();
+              const consignee = String(item.consignee || "").trim().toUpperCase();
+              if (consignor !== cust && consignee !== cust) return false;
+            }
+
+            if (reportSearch) {
+              const q = reportSearch.trim().toUpperCase();
+              const hay = `${item.bilty} ${item.consignor} ${item.consignee} ${item.vehicle} ${item.pickup} ${item.delivery}`.toUpperCase();
+              if (!hay.includes(q)) return false;
+            }
+
+            return true;
+          });
+
+          // 2. Har Bilty ke liye data calculate karo
+          const rows = filteredForBkg.map((bilty) => {
+            const linkedTrip = trips.find(
+              (t) =>
+                String(t.biltyId) === String(bilty.id) ||
+                (Array.isArray(t.selectedBilties) &&
+                  t.selectedBilties.map(String).includes(String(bilty.id))) ||
+                String(t.biltyNo || "").trim().toUpperCase() ===
+                  String(bilty.bilty || "").trim().toUpperCase()
+            );
+
+            const linkedBill = bills.find(
+              (b) =>
+                String(b.biltyNo || "").trim().toUpperCase() ===
+                  String(bilty.bilty || "").trim().toUpperCase() ||
+                (Array.isArray(b.items) &&
+                  b.items.some(
+                    (it) =>
+                      String(it.cnNo || "").trim().toUpperCase() ===
+                      String(bilty.bilty || "").trim().toUpperCase()
+                  ))
+            );
+
+            const bkgAmount = Number(bilty.freight || 0);
+            const billAmount = Number(linkedBill?.total || 0);
+            const diff = billAmount - bkgAmount;
+
+            const haltingAdd = Number(linkedTrip?.haltingAddition || 0);
+            const haltingDed = Number(linkedTrip?.haltingDeduction || 0);
+            const haltingNet = haltingAdd - haltingDed;
+
+            const damageDed = Number(linkedTrip?.damageDeduction || 0);
+            const otherDed = Number(linkedTrip?.otherDeduction || 0);
+            const totalDeduction = damageDed + otherDed + haltingDed;
+
+            return {
+              biltyNo: bilty.bilty,
+              billNo: linkedBill?.billNo || "-",
+              partyName: bilty.consignor || "-",
+              truckNo: linkedTrip?.vehicleNo || bilty.vehicle || "-",
+              from: bilty.pickup || "-",
+              to: bilty.delivery || "-",
+              billAmount,
+              bkgAmount,
+              diff,
+              halting: haltingNet,
+              deduction: totalDeduction,
+              hasBill: !!linkedBill,
+            };
+          });
+
+          // 3. Grand totals
+          const grandBill = rows.reduce((s, r) => s + r.billAmount, 0);
+          const grandBkg = rows.reduce((s, r) => s + r.bkgAmount, 0);
+          const grandDiff = rows.reduce((s, r) => s + r.diff, 0);
+          const grandHalting = rows.reduce((s, r) => s + r.halting, 0);
+          const grandDeduction = rows.reduce((s, r) => s + r.deduction, 0);
+
+          // 4. Excel Export
+          const exportToExcel = () => {
+            const excelData = rows.map((r, i) => ({
+              "Sr No": i + 1,
+              "Bilty No": r.biltyNo,
+              "Bill No": r.billNo,
+              "Party Name": r.partyName,
+              "Truck No": r.truckNo,
+              From: r.from,
+              To: r.to,
+              "Bill Amount (₹)": r.billAmount,
+              "BKG Amount (₹)": r.bkgAmount,
+              "Difference (₹)": r.diff,
+              "Halting (₹)": r.halting,
+              "Deduction (₹)": r.deduction,
+            }));
+
+            const ws = XLSX.utils.json_to_sheet(excelData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Bill vs Booking");
+            XLSX.writeFile(wb, `Bill_Vs_Booking_${new Date().toISOString().slice(0, 10)}.xlsx`);
+          };
+
+          // 5. Print
+          const printReport = () => {
+            if (rows.length === 0) {
+              alert("❌ No data to print!");
+              return;
+            }
+
+            const printWindow = window.open("", "_blank", "width=1200,height=800");
+            if (!printWindow) {
+              alert("Popup blocked! Please allow popups.");
+              return;
+            }
+
+            const html = `
+              <html>
+                <head>
+                  <title>Bill vs Booking Report</title>
+                  <style>
+                    body { font-family: Arial, sans-serif; margin: 20px; }
+                    h2 { text-align: center; margin-bottom: 5px; }
+                    p.sub { text-align: center; color: #666; margin-top: 0; font-size: 12px; }
+                    table { width: 100%; border-collapse: collapse; margin-top: 15px; }
+                    th, td { border: 1px solid #333; padding: 6px 8px; font-size: 11px; }
+                    th { background: #102a43; color: white; text-align: center; }
+                    td { text-align: left; }
+                    td.num { text-align: right; font-weight: bold; }
+                    .pos { color: #c62828; }
+                    .neg { color: #d97706; }
+                    .zero { color: #16855b; }
+                    tr:nth-child(even) { background: #f5f7fa; }
+                    tfoot td { background: #102a43; color: white; font-weight: bold; }
+                  </style>
+                </head>
+                <body>
+                  <h2>⚖️ Bill vs Booking Report</h2>
+                  <p class="sub">Total Records: ${rows.length} | Printed: ${new Date().toLocaleString()}</p>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>#</th><th>Bilty No</th><th>Bill No</th><th>Party Name</th><th>Truck No</th>
+                        <th>From</th><th>To</th><th>Bill Amount</th><th>BKG Amount</th>
+                        <th>Difference</th><th>Halting</th><th>Deduction</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      ${rows.map((r, i) => `
+                        <tr>
+                          <td>${i + 1}</td><td>${r.biltyNo}</td><td>${r.billNo}</td><td>${r.partyName}</td>
+                          <td>${r.truckNo}</td><td>${r.from}</td><td>${r.to}</td>
+                          <td class="num">₹${money(r.billAmount)}</td>
+                          <td class="num">₹${money(r.bkgAmount)}</td>
+                          <td class="num ${r.diff === 0 ? "zero" : r.diff > 0 ? "pos" : "neg"}">${
+                            r.diff === 0 ? "₹0" : `${r.diff > 0 ? "+" : "-"}₹${money(Math.abs(r.diff))}`
+                          }</td>
+                          <td class="num">₹${money(r.halting)}</td>
+                          <td class="num">₹${money(r.deduction)}</td>
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                    <tfoot>
+                      <tr>
+                        <td colspan="7">GRAND TOTAL</td>
+                        <td class="num">₹${money(grandBill)}</td>
+                        <td class="num">₹${money(grandBkg)}</td>
+                        <td class="num">${grandDiff === 0 ? "₹0" : `${grandDiff > 0 ? "+" : "-"}₹${money(Math.abs(grandDiff))}`}</td>
+                        <td class="num">₹${money(grandHalting)}</td>
+                        <td class="num">₹${money(grandDeduction)}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </body>
+              </html>
+            `;
+
+            printWindow.document.write(html);
+            printWindow.document.close();
+            setTimeout(() => {
+              printWindow.focus();
+              printWindow.print();
+            }, 500);
+          };
+
+          // 6. Render
+          return (
+            <div className="card" style={{ padding: '20px' }}>
+              <div className="listHeader">
+                <div>
+                  <h2 style={{ color: '#6b21a8' }}>⚖️ Bill vs Booking Report</h2>
+                  <p>Total Records: {rows.length}</p>
+                </div>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button type="button" onClick={exportToExcel}
+                    style={{ padding: '10px 20px', background: '#16855b', color: 'white', border: 'none', borderRadius: '6px', fontWeight: '700', cursor: 'pointer' }}>
+                    📊 EXPORT EXCEL
+                  </button>
+                  <button type="button" onClick={printReport}
+                    style={{ padding: '10px 20px', background: '#1769aa', color: 'white', border: 'none', borderRadius: '6px', fontWeight: '700', cursor: 'pointer' }}>
+                    🖨️ PRINT
+                  </button>
+                </div>
+              </div>
+
+              <div className="tableWrapper" style={{ overflowX: 'auto' }}>
+                <table style={{ minWidth: '1300px', fontSize: '12px' }}>
+                  <thead>
+                    <tr>
+                      <th>#</th><th>Bilty No</th><th>Bill No</th><th>Party Name</th><th>Truck No</th>
+                      <th>From</th><th>To</th>
+                      <th style={{ textAlign: 'right' }}>Bill Amount</th>
+                      <th style={{ textAlign: 'right' }}>BKG Amount</th>
+                      <th style={{ textAlign: 'right' }}>Difference</th>
+                      <th style={{ textAlign: 'right' }}>Halting</th>
+                      <th style={{ textAlign: 'right' }}>Deduction</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.length === 0 ? (
+                      <tr>
+                        <td colSpan="12" style={{ textAlign: 'center', padding: '30px', color: '#666' }}>
+                          📭 No records found. Apply filters to see data.
+                        </td>
+                      </tr>
+                    ) : (
+                      rows.map((r, i) => (
+                        <tr key={i}>
+                          <td style={{ textAlign: 'center' }}>{i + 1}</td>
+                          <td><strong>{r.biltyNo}</strong></td>
+                          <td>{r.hasBill ? <strong style={{ color: '#102a43' }}>{r.billNo}</strong> : <span style={{ color: '#999' }}>-</span>}</td>
+                          <td>{r.partyName}</td>
+                          <td>{r.truckNo}</td>
+                          <td>{r.from}</td>
+                          <td>{r.to}</td>
+                          <td style={{ textAlign: 'right', fontWeight: 'bold' }}>
+                            {r.hasBill ? `₹${money(r.billAmount)}` : '-'}
+                          </td>
+                          <td style={{ textAlign: 'right', fontWeight: 'bold', color: '#102a43' }}>
+                            ₹{money(r.bkgAmount)}
+                          </td>
+                          <td style={{
+                            textAlign: 'right', fontWeight: 'bold',
+                            color: r.diff === 0 ? '#16855b' : r.diff > 0 ? '#c62828' : '#d97706'
+                          }}>
+                            {r.hasBill
+                              ? r.diff === 0 ? '₹0' : `${r.diff > 0 ? '+' : '-'}₹${money(Math.abs(r.diff))}`
+                              : '-'}
+                          </td>
+                          <td style={{ textAlign: 'right', color: r.halting !== 0 ? '#1769aa' : '#666' }}>
+                            ₹{money(r.halting)}
+                          </td>
+                          <td style={{ textAlign: 'right', color: r.deduction !== 0 ? '#c62828' : '#666' }}>
+                            ₹{money(r.deduction)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                  {rows.length > 0 && (
+                    <tfoot>
+                      <tr style={{ background: '#102a43', color: 'white', fontWeight: 'bold' }}>
+                        <td colSpan="7" style={{ textAlign: 'right', padding: '10px' }}>GRAND TOTAL</td>
+                        <td style={{ textAlign: 'right', padding: '10px' }}>₹{money(grandBill)}</td>
+                        <td style={{ textAlign: 'right', padding: '10px' }}>₹{money(grandBkg)}</td>
+                        <td style={{ textAlign: 'right', padding: '10px' }}>
+                          {grandDiff === 0 ? '₹0' : `${grandDiff > 0 ? '+' : '-'}₹${money(Math.abs(grandDiff))}`}
+                        </td>
+                        <td style={{ textAlign: 'right', padding: '10px' }}>₹{money(grandHalting)}</td>
+                        <td style={{ textAlign: 'right', padding: '10px' }}>₹{money(grandDeduction)}</td>
+                      </tr>
+                    </tfoot>
+                  )}
+                </table>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* =====================================================
             OTHER REPORT TYPES - (Keep existing code here)
         ===================================================== */}
