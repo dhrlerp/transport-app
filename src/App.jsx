@@ -12653,8 +12653,19 @@ const pendingBilties = bilties.filter((item) => {
             );
 
             const bkgAmount = Number(bilty.freight || 0);
-            const billAmount = Number(linkedBill?.total || 0);
-            const diff = billAmount - bkgAmount;
+
+// 🔥 BILL AMOUNT WITHOUT GST (Subtotal use karo, total nahi)
+let billAmount = 0;
+if (linkedBill) {
+  if (linkedBill.subtotal !== undefined && linkedBill.subtotal !== null && linkedBill.subtotal !== "") {
+    billAmount = Number(linkedBill.subtotal || 0);
+  } else if (Array.isArray(linkedBill.items)) {
+    // Fallback: items ka sum
+    billAmount = linkedBill.items.reduce((sum, it) => sum + Number(it.amount || 0), 0);
+  }
+}
+
+const diff = billAmount - bkgAmount;
 
             const haltingAdd = Number(linkedTrip?.haltingAddition || 0);
             const haltingDed = Number(linkedTrip?.haltingDeduction || 0);
@@ -12697,7 +12708,7 @@ const pendingBilties = bilties.filter((item) => {
               "Truck No": r.truckNo,
               From: r.from,
               To: r.to,
-              "Bill Amount (₹)": r.billAmount,
+              "Bill Amt (Without GST)": r.billAmount,
               "BKG Amount (₹)": r.bkgAmount,
               "Difference (₹)": r.diff,
               "Halting (₹)": r.halting,
@@ -12818,7 +12829,7 @@ const pendingBilties = bilties.filter((item) => {
                     <tr>
                       <th>#</th><th>Bilty No</th><th>Bill No</th><th>Party Name</th><th>Truck No</th>
                       <th>From</th><th>To</th>
-                      <th style={{ textAlign: 'right' }}>Bill Amount</th>
+                      <th style={{ textAlign: 'right' }}>Bill Amt (No GST)</th>
                       <th style={{ textAlign: 'right' }}>BKG Amount</th>
                       <th style={{ textAlign: 'right' }}>Difference</th>
                       <th style={{ textAlign: 'right' }}>Halting</th>
