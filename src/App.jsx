@@ -13537,11 +13537,14 @@ const challanBiltyDeduction = Number(item.lhbOther || 0);
   const [trackingResult, setTrackingResult] = useState(null);
   const [trackingLoading, setTrackingLoading] = useState(false);
 
-    const searchConsignment = (searchTerm) => {
+   // =========================================================
+// CONSIGNMENT TRACKING — BILTY / TRIP / BILL / MR SEARCH
+// =========================================================
+const searchConsignment = (searchTerm) => {
   console.log("🔍 SEARCH STARTED:", searchTerm);
-  
-  if (!searchTerm.trim()) {
-    alert("Please enter Bilty Number or Trip Number.");
+
+  if (!searchTerm || !searchTerm.trim()) {
+    alert("Please enter Bilty No / Trip No / Bill No / MR No.");
     return;
   }
 
@@ -13552,99 +13555,302 @@ const challanBiltyDeduction = Number(item.lhbOther || 0);
 
   try {
     // 1. Bilty Search
-    const bilty = bilties.find(
+    let bilty = bilties.find(
       (item) => String(item.bilty || "").trim().toUpperCase() === term
     );
-    console.log("📦 Bilty Found:", bilty);
 
     // 2. Trip Search
-    const trip = trips.find(
-      (item) => String(item.tripNo || "").trim().toUpperCase() === term ||
-                String(item.biltyNo || "").trim().toUpperCase() === term
+    let trip = trips.find(
+      (item) =>
+        String(item.tripNo || "").trim().toUpperCase() === term ||
+        String(item.biltyNo || "").trim().toUpperCase() === term
     );
-    console.log("🚛 Trip Found:", trip);
 
-    if (!bilty && !trip) {
+    // 3. Bill Search
+    let bill = bills.find(
+      (item) => String(item.billNo || "").trim().toUpperCase() === term
+    );
+
+    // 4. 🔥 MR (MONEY RECEIPT) SEARCH — referenceNo me MR-2026-0001 hota hai
+    let mr = accounts.find((item) => {
+      const ref = String(item.referenceNo || "").trim().toUpperCase();
+      const mrNo = String(item.mrNo || item.moneyReceiptNo || "").trim().toUpperCase(); // backup fields
+      const type = String(item.type || "").toUpperCase();
+      return (ref === term || mrNo === term) && (type === "RECEIPT" || type === "PAYMENT");
+    });
+
+    console.log("📦 Bilty:", bilty?.bilty, "| 🚛 Trip:", trip?.tripNo, "| 🧾 Bill:", bill?.billNo, "| 💰 MR:", mr?.referenceNo);
+
+    // =====================================================
+    // 🔥 AGAR MR MILA TO USKE BILLS / BILTY / TRIP DHOONDO
+    // =====================================================
+    if (mr) {
+      // MR ke billIds se bills dhoondo
+      if (Array.isArray(mr.billIds) && mr.billIds.length > 0) {
+        const mrBillIds = mr.billIds.map(String);
+        const foundBills = bills.filter((b) => mrBillIds.includes(String(b.id)));
+        if (foundBills.length > 0 && !bill) {
+          bill = foundBills[0];
+        }
+      }
+
+      // Agar billIds khali hai to remarks ya referenceNo me Bill No match karo
+      if (!bill && mr.remarks) {
+        const foundBill = bills.find((b) =>
+          String(mr.remarks || "").toUpperCase().includes(String(b.billNo || "").toUpperCase())
+        );
+        if (foundBill) bill = foundBill;
+      }
+
+      // Bill mila to uske biltyNo se bilty dhoondo
+      if (bill && !bilty && bill.biltyNo) {
+        bilty = bilties.find(
+          (b) => String(b.bilty || "").trim().toUpperCase() === String(bill.biltyNo).trim().toUpperCase()
+        );
+      }
+
+      // Ya phir bill ke items me CN No se bilty dhoondo
+      if (bill && !bilty && Array.isArray(bill.items)) {
+        for (const item of bill.items) {
+          if (item.cnNo) {
+            const found = bilties.find(
+              (b) => String(b.bilty || "").trim().toUpperCase() === String(item.cnNo).trim().toUpperCase()
+            );
+            if (found) {
+              bilty = found;
+              break;
+            }
+          }
+        }
+      }
+
+      // Agar MR me partyName hai aur bill me party same hai to bill dhoondo
+      if (!bill && mr.partyName) {
+        const foundBill = bills.find(
+          (b) => String(b.partyName || "").trim().toUpperCase() === String(mr.partyName).trim().toUpperCase()
+        );
+        if (foundBill) {
+          bill = foundBill;
+          if (!bilty && bill.biltyNo) {
+            bilty = bilties.find(
+              (b) => String(b.bilty || "").trim().toUpperCase() === String(bill.biltyNo).trim().toUpperCase()
+            );
+          }
+        }
+      }
+    }
+
+    // =====================================================
+    // 🔥 AGAR BILL MILA TO BILTY DHOONDO
+    // =====================================================
+    if (bill && !bilty) {
+      if (bill.biltyNo) {
+        bilty = bilties.find(
+          (b) => String(b.bilty || "").trim().toUpperCase() === String(bill.biltyNo).trim().toUpperCase()
+        );
+      }
+      if (!bilty && Array.isArray(bill.items)) {
+        for (const item of bill.items) {
+          if (item.cnNo) {
+            const found = bilties.find(
+              (b) => String(b.bilty || "").trim().toUpperCase() === String(item.cnNo).trim().toUpperCase()
+            );
+            if (found) {
+              bilty = found;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    // =====================================================
+    // 🔥 AGAR TRIP MILA TO USKI BILTY DHOONDO
+    // =====================================================
+    if (trip && !bilty) {
+      if (trip.biltyId) {
+        bilty = bilties.find((b) => String(b.id) === String(trip.biltyId));
+      }
+      if (!bilty && Array.isArray(trip.selectedBilties) && trip.selectedBilties.length > 0) {
+        bilty = bilties.find((b) => String(b.id) === String(trip.selectedBilties[0]));
+      }
+      if (!bilty && trip.biltyNo) {
+        bilty = bilties.find(
+          (b) => String(b.bilty || "").trim().toUpperCase() === String(trip.biltyNo).trim().toUpperCase()
+        );
+      }
+    }
+
+    // =====================================================
+    // 🔥 AGAR BILTY MILI TO USKE TRIPS DHOONDO
+    // =====================================================
+    let linkedTrips = [];
+    if (trip) linkedTrips.push(trip);
+    if (bilty) {
+      const bTrips = trips.filter(
+        (t) =>
+          String(t.biltyId) === String(bilty.id) ||
+          (Array.isArray(t.selectedBilties) && t.selectedBilties.map(String).includes(String(bilty.id))) ||
+          String(t.biltyNo || "").trim().toUpperCase() === String(bilty.bilty || "").trim().toUpperCase()
+      );
+      bTrips.forEach((t) => {
+        if (!linkedTrips.find((x) => String(x.id) === String(t.id))) {
+          linkedTrips.push(t);
+        }
+      });
+    }
+    if (linkedTrips.length > 0 && !trip) {
+      trip = linkedTrips[0];
+    }
+
+    // =====================================================
+    // 🔥 AGAR BILTY MILI TO USKE BILLS DHOONDO
+    // =====================================================
+    let linkedBills = [];
+    if (bill) linkedBills.push(bill);
+    if (bilty) {
+      const bBills = bills.filter(
+        (b) =>
+          String(b.biltyNo || "").trim().toUpperCase() === String(bilty.bilty || "").trim().toUpperCase() ||
+          (Array.isArray(b.items) &&
+            b.items.some((it) => String(it.cnNo || "").trim().toUpperCase() === String(bilty.bilty || "").trim().toUpperCase()))
+      );
+      bBills.forEach((b) => {
+        if (!linkedBills.find((x) => String(x.id) === String(b.id))) {
+          linkedBills.push(b);
+        }
+      });
+    }
+
+    // =====================================================
+    // 🔥 LINKED BILLS / PARTY SE SAARE MR DHOONDO
+    // =====================================================
+    let linkedMRs = [];
+    if (mr) linkedMRs.push(mr);
+
+    const billIds = linkedBills.map((b) => String(b.id));
+    const billNos = linkedBills.map((b) => String(b.billNo || "").toUpperCase()).filter(Boolean);
+
+    // Party names nikaalo (consignor / consignee / bill party)
+    const partyNames = new Set();
+    if (bilty?.consignor) partyNames.add(String(bilty.consignor).trim().toUpperCase());
+    if (bilty?.consignee) partyNames.add(String(bilty.consignee).trim().toUpperCase());
+    if (bill?.partyName) partyNames.add(String(bill.partyName).trim().toUpperCase());
+
+    accounts.forEach((acc) => {
+      const type = String(acc.type || "").toUpperCase();
+      if (type !== "RECEIPT" && type !== "PAYMENT") return;
+
+      let isMatch = false;
+
+      // 1. billIds match
+      if (Array.isArray(acc.billIds) && acc.billIds.some((id) => billIds.includes(String(id)))) {
+        isMatch = true;
+      }
+
+      // 2. referenceNo ya remarks me Bill No
+      const refStr = `${acc.referenceNo || ""} ${acc.remarks || ""}`.toUpperCase();
+      if (billNos.some((bn) => refStr.includes(bn))) {
+        isMatch = true;
+      }
+
+      // 3. Party Name match (agar bilty/bill ka party match kare)
+      if (partyNames.has(String(acc.partyName || "").trim().toUpperCase())) {
+        isMatch = true;
+      }
+
+      if (isMatch) {
+        if (!linkedMRs.find((x) => String(x.id) === String(acc.id))) {
+          linkedMRs.push(acc);
+        }
+      }
+    });
+
+    // =====================================================
+    // 🔥 KUCH BHI NAHI MILA TO EXIT
+    // =====================================================
+    if (!bilty && !trip && !bill && !mr && linkedMRs.length === 0) {
       setTrackingResult(null);
       setTrackingLoading(false);
-      alert("❌ Bilty / Trip Number not found!");
+      alert("❌ Koi record nahi mila!\n\nSahi Bilty No / Trip No / Bill No / MR No daalein.");
       return;
     }
 
-    // Final Bilty
-    const finalBilty = bilty || (trip ? bilties.find((item) => String(item.id) === String(trip.biltyId)) : null);
-    console.log("📦 Final Bilty:", finalBilty);
+    // =====================================================
+    // POD DHOONDO
+    // =====================================================
+    let pod = null;
+    if (bilty) {
+      pod = pods.find(
+        (item) => String(item.biltyNo || "").trim().toUpperCase() === String(bilty.bilty || "").trim().toUpperCase()
+      );
+    }
+    if (!pod && trip) {
+      pod = pods.find(
+        (item) => String(item.tripNo || "").trim().toUpperCase() === String(trip.tripNo || "").trim().toUpperCase()
+      );
+    }
 
-    // Find POD
-    const pod = pods.find(
-      (item) => String(item.biltyNo || "").trim().toUpperCase() === String(finalBilty?.bilty || trip?.biltyNo || "").trim().toUpperCase()
-    );
-    console.log("📋 POD Found:", pod);
-
-    // Find Bill
-    const bill = bills.find(
-      (item) => String(item.biltyNo || "").trim().toUpperCase() === String(finalBilty?.bilty || trip?.biltyNo || "").trim().toUpperCase()
-    );
-    console.log("🧾 Bill Found:", bill);
-
-    // Total Received from Accounts
-    const received = accounts
-      .filter((acc) => {
-        const partyName = String(acc.partyName || "").toUpperCase();
-        const consignor = String(finalBilty?.consignor || "").toUpperCase();
-        const consignee = String(finalBilty?.consignee || "").toUpperCase();
-        const broker = String(trip?.brokerName || "").toUpperCase();
-        return partyName === consignor || partyName === consignee || partyName === broker;
-      })
-      .reduce((sum, acc) => sum + Number(acc.amount || 0), 0);
-    console.log("💰 Received:", received);
-
-    const freight = Number(finalBilty?.freight || 0);
+    // =====================================================
+    // 💰 FINANCIALS CALCULATE
+    // =====================================================
+    // Total Received = Linked MRs ka sum
+    const received = linkedMRs.reduce((sum, m) => sum + Number(m.amount || 0), 0);
+    const freight = Number(bilty?.freight || bill?.total || 0);
     const pending = freight - received;
 
-    // Trip Details
+    // Trip LHB totals
     const tripHire = Number(trip?.lorryFreight || 0);
     const tripAdvance = Number(trip?.advance || 0);
     const tripHalting = Number(trip?.haltingAddition || 0) + Number(trip?.haltingDeduction || 0);
     const tripDamage = Number(trip?.damageAddition || 0) + Number(trip?.damageDeduction || 0);
-    const tripBalance = (tripHire + tripHalting - tripDamage) - tripAdvance;
+    const tripBalance = tripHire + tripHalting - tripDamage - tripAdvance;
     const tripPaid = Number(trip?.lhbCash || 0) + Number(trip?.lhbBank || 0) + Number(trip?.lhbOther || 0);
     const tripPending = tripBalance - tripPaid;
 
+    // =====================================================
+    // SET FINAL RESULT
+    // =====================================================
     setTrackingResult({
-      bilty: finalBilty || null,
+      searchTerm: term,
+      matchedBy: mr ? "MR" : bilty ? "BILTY" : trip ? "TRIP" : "BILL",
+      bilty: bilty || null,
       trip: trip || null,
+      allTrips: linkedTrips,
       pod: pod || null,
-      bill: bill || null,
-      received: received,
-      pending: pending,
-      halting: tripHalting,
-      ewayBillNo: finalBilty?.ewayBillNo || "",
-      ewayBillExpiry: finalBilty?.ewayBillExpiry || "",
-      materialValue: finalBilty?.materialValue || 0,
-      tripHire: tripHire,
-      tripAdvance: tripAdvance,
-      tripDamage: tripDamage,
-      tripBalance: tripBalance,
-      tripPaid: tripPaid,
-      tripPending: tripPending,
-      ownerName: trip?.ownerName || finalBilty?.ownerName || "",
-      vehicleNo: trip?.vehicleNo || finalBilty?.vehicle || ""
+      bill: bill || linkedBills[0] || null,
+      allBills: linkedBills,
+      mr: mr || linkedMRs[0] || null,
+      allMRs: linkedMRs,
+      received,
+      pending,
+      ewayBillNo: bilty?.ewayBillNo || "",
+      ewayBillExpiry: bilty?.ewayBillExpiry || "",
+      materialValue: bilty?.materialValue || 0,
+      tripHire,
+      tripAdvance,
+      tripDamage,
+      tripBalance,
+      tripPaid,
+      tripPending,
+      ownerName: trip?.ownerName || bilty?.ownerName || "",
+      vehicleNo: trip?.vehicleNo || bilty?.vehicle || "",
     });
 
-    console.log("✅ Tracking Result Set:", trackingResult);
     setTrackingLoading(false);
-
   } catch (e) {
     console.error("❌ SEARCH ERROR:", e);
     setTrackingResult(null);
     setTrackingLoading(false);
-    alert("❌ Error searching: " + e.message);
+    alert("❌ Error: " + e.message);
   }
 };
-    const renderTrackingPage = () => {
+  const renderTrackingPage = () => {
+  const r = trackingResult;
+
   return (
     <>
+      {/* HEADER */}
       <div className="pageTitle" style={{
         background: 'linear-gradient(135deg, #102a43 0%, #1a3a5c 100%)',
         padding: '25px 30px',
@@ -13652,194 +13858,363 @@ const challanBiltyDeduction = Number(item.lhbOther || 0);
         color: 'white',
         marginBottom: '25px'
       }}>
-        <div>
-          <h2 style={{ color: 'white', margin: 0, fontSize: '24px' }}>📦 Consignment Tracking</h2>
-          <p style={{ color: '#b8d4e8', margin: '5px 0 0', fontSize: '13px' }}>
-            Bilty Number se pura record dekhein (Professional View)
-          </p>
-        </div>
+        <h2 style={{ color: 'white', margin: 0, fontSize: '24px' }}>📦 Consignment Tracking</h2>
+        <p style={{ color: '#b8d4e8', margin: '5px 0 0', fontSize: '13px' }}>
+          Bilty No / Trip No / Bill No / Money Receipt (MR) No se track karein
+        </p>
       </div>
 
+      {/* SEARCH BOX */}
       <div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
           <input
             type="text"
             value={trackingSearch}
             onChange={(e) => setTrackingSearch(e.target.value)}
-            placeholder="🔍 Bilty No. ya Trip No. dalo (e.g., DHR-2026-00001)"
+            placeholder="🔍 Bilty / Trip / Bill / MR No. (e.g., MR-2026-0001)"
             style={{
-              flex: 1,
-              padding: '14px 16px',
-              fontSize: '16px',
-              border: '2px solid #dfe6ed',
-              borderRadius: '8px',
-              outline: 'none'
+              flex: 1, padding: '14px 16px', fontSize: '16px',
+              border: '2px solid #dfe6ed', borderRadius: '8px', outline: 'none'
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                searchConsignment(trackingSearch);
-              }
+              if (e.key === 'Enter') { e.preventDefault(); searchConsignment(trackingSearch); }
             }}
           />
-          <button
-            className="blueBtn"
-            onClick={() => searchConsignment(trackingSearch)}
-            style={{
-              padding: '14px 30px',
-              fontSize: '16px',
-              borderRadius: '8px',
-              fontWeight: '700'
-            }}
-          >
+          <button className="blueBtn" onClick={() => searchConsignment(trackingSearch)}
+            style={{ padding: '14px 30px', fontSize: '16px', borderRadius: '8px', fontWeight: '700' }}>
             🚀 TRACK
           </button>
+          {r && (
+            <button className="grayBtn" onClick={() => { setTrackingResult(null); setTrackingSearch(""); }}
+              style={{ padding: '14px 20px' }}>
+              CLEAR
+            </button>
+          )}
         </div>
       </div>
 
       {trackingLoading && <p className="empty">Searching...</p>}
 
-      {!trackingLoading && !trackingResult && (
+      {!trackingLoading && !r && (
         <div className="empty" style={{ padding: '50px', textAlign: 'center', background: 'white', borderRadius: '10px' }}>
-          <h3>Bilty Number dal kar Track karein</h3>
-          <p style={{ color: '#666' }}>Poora record, Freight, Trip, POD sab yahan dikhega.</p>
+          <h3>Bilty / Trip / Bill / MR Number se Track karein</h3>
+          <p style={{ color: '#666' }}>Poora record, Freight, Bill, MR, Trip, POD sab yahan dikhega.</p>
         </div>
       )}
 
-      {!trackingLoading && trackingResult && (
+      {!trackingLoading && r && (
         <div className="trackingDetails">
-          {/* Card 1: Bilty Details */}
-          <div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #eee', paddingBottom: '15px', marginBottom: '15px' }}>
-              <h3 style={{ margin: 0, color: '#102a43' }}>🧾 Bilty Details</h3>
-              <span className="statusActive" style={{ padding: '4px 12px', borderRadius: '20px', fontSize: '12px' }}>
-                {trackingResult.bilty?.status || 'N/A'}
-              </span>
-            </div>
 
-            <div className="formGrid" style={{ marginBottom: '0' }}>
-              <div className="field">
-                <label style={{ color: '#888', fontSize: '12px' }}>Bilty No.</label>
-                <div style={{ fontWeight: 'bold', fontSize: '16px' }}>{trackingResult.bilty?.bilty || 'Not Found'}</div>
-              </div>
-              <div className="field">
-                <label style={{ color: '#888', fontSize: '12px' }}>Date</label>
-                <div style={{ fontWeight: 'bold', fontSize: '16px' }}>{formatDate(trackingResult.bilty?.date)}</div>
-              </div>
-              <div className="field">
-                <label style={{ color: '#888', fontSize: '12px' }}>From</label>
-                <div style={{ fontWeight: 'bold', fontSize: '16px' }}>{trackingResult.bilty?.pickup || '-'}</div>
-              </div>
-              <div className="field">
-                <label style={{ color: '#888', fontSize: '12px' }}>To</label>
-                <div style={{ fontWeight: 'bold', fontSize: '16px' }}>{trackingResult.bilty?.delivery || '-'}</div>
-              </div>
-              <div className="field">
-                <label style={{ color: '#888', fontSize: '12px' }}>Material</label>
-                <div style={{ fontWeight: 'bold', fontSize: '16px' }}>{trackingResult.bilty?.material || '-'}</div>
-              </div>
-              <div className="field">
-                <label style={{ color: '#888', fontSize: '12px' }}>Freight</label>
-                <div style={{ fontWeight: 'bold', fontSize: '16px' }}>₹{money(trackingResult.bilty?.freight)}</div>
-              </div>
-            </div>
+          {/* MATCHED BADGE */}
+          <div style={{ marginBottom: '15px', padding: '10px 15px', background: '#e3f2fd', borderRadius: '8px', fontSize: '13px', color: '#102a43' }}>
+            🔎 <strong>Search:</strong> "{r.searchTerm}" &nbsp;|&nbsp;
+            <strong>Matched By:</strong>{" "}
+            <span style={{ background: '#102a43', color: 'white', padding: '2px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 'bold' }}>
+              {r.matchedBy}
+            </span>
           </div>
 
-          {/* Card 2: Freight & Bill */}
+          {/* CARD 1: C/NOR & C/NEE */}
+          {r.bilty && (
+            <div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
+              <div style={{ borderBottom: '2px solid #eee', paddingBottom: '15px', marginBottom: '15px' }}>
+                <h3 style={{ margin: 0, color: '#102a43' }}>👥 Party Details</h3>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+                <div style={{ background: '#f0f8ff', padding: '15px', borderRadius: '8px', borderLeft: '4px solid #1769aa' }}>
+                  <div style={{ fontSize: '12px', color: '#666', fontWeight: 'bold', marginBottom: '5px' }}>🚚 C/NOR (Consignor)</div>
+                  <div style={{ fontSize: '18px', fontWeight: '800', color: '#102a43' }}>{r.bilty.consignor || '-'}</div>
+                  {r.bilty.consignorAddress && <div style={{ fontSize: '12px', color: '#555', marginTop: '4px' }}>{r.bilty.consignorAddress}</div>}
+                  {r.bilty.consignorGST && <div style={{ fontSize: '12px', color: '#16855b', marginTop: '4px', fontWeight: 'bold' }}>GST: {r.bilty.consignorGST}</div>}
+                </div>
+                <div style={{ background: '#f0fff4', padding: '15px', borderRadius: '8px', borderLeft: '4px solid #16855b' }}>
+                  <div style={{ fontSize: '12px', color: '#666', fontWeight: 'bold', marginBottom: '5px' }}>📥 C/NEE (Consignee)</div>
+                  <div style={{ fontSize: '18px', fontWeight: '800', color: '#102a43' }}>{r.bilty.consignee || '-'}</div>
+                  {r.bilty.consigneeAddress && <div style={{ fontSize: '12px', color: '#555', marginTop: '4px' }}>{r.bilty.consigneeAddress}</div>}
+                  {r.bilty.consigneeGST && <div style={{ fontSize: '12px', color: '#16855b', marginTop: '4px', fontWeight: 'bold' }}>GST: {r.bilty.consigneeGST}</div>}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* CARD 2: BILTY DETAILS */}
+          {r.bilty && (
+            <div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #eee', paddingBottom: '15px', marginBottom: '15px' }}>
+                <h3 style={{ margin: 0, color: '#102a43' }}>🧾 Bilty Details</h3>
+                <span className="statusActive" style={{ padding: '4px 12px', borderRadius: '20px', fontSize: '12px' }}>
+                  {r.bilty.status || 'N/A'}
+                </span>
+              </div>
+              <div className="formGrid" style={{ marginBottom: '0' }}>
+                <div className="field"><label style={{ color: '#888', fontSize: '12px' }}>Bilty No.</label><div style={{ fontWeight: 'bold', fontSize: '16px' }}>{r.bilty.bilty}</div></div>
+                <div className="field"><label style={{ color: '#888', fontSize: '12px' }}>Date</label><div style={{ fontWeight: 'bold', fontSize: '16px' }}>{formatDate(r.bilty.date)}</div></div>
+                <div className="field"><label style={{ color: '#888', fontSize: '12px' }}>From</label><div style={{ fontWeight: 'bold', fontSize: '16px' }}>{r.bilty.pickup || '-'}</div></div>
+                <div className="field"><label style={{ color: '#888', fontSize: '12px' }}>To</label><div style={{ fontWeight: 'bold', fontSize: '16px' }}>{r.bilty.delivery || '-'}</div></div>
+                <div className="field"><label style={{ color: '#888', fontSize: '12px' }}>Material</label><div style={{ fontWeight: 'bold', fontSize: '16px' }}>{r.bilty.material || '-'}</div></div>
+                <div className="field"><label style={{ color: '#888', fontSize: '12px' }}>Freight</label><div style={{ fontWeight: 'bold', fontSize: '16px' }}>₹{money(r.bilty.freight)}</div></div>
+              </div>
+            </div>
+          )}
+
+          {/* CARD 3: 🔥 MONEY RECEIPT (MR) DETAILS — NAYA CARD */}
+          {r.allMRs && r.allMRs.length > 0 && (
+            <div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
+              <div style={{ borderBottom: '2px solid #eee', paddingBottom: '15px', marginBottom: '15px' }}>
+                <h3 style={{ margin: 0, color: '#102a43' }}>💰 Money Receipt (MR) Details</h3>
+              </div>
+              <div className="tableWrapper">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>MR No.</th>
+                      <th>MR Date</th>
+                      <th>Type</th>
+                      <th>Party</th>
+                      <th>Category</th>
+                      <th>Mode</th>
+                      <th>Ref No.</th>
+                      <th>Amount</th>
+                      <th>TDS</th>
+                      <th>Remarks</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {r.allMRs.map((mr) => (
+                      <tr key={mr.id}>
+                        <td><strong style={{ color: '#102a43' }}>{mr.referenceNo || '-'}</strong></td>
+                        <td>{formatDate(mr.date)}</td>
+                        <td><span className="statusActive">{mr.type}</span></td>
+                        <td><strong>{mr.partyName || '-'}</strong></td>
+                        <td>{mr.category || 'OTHER'}</td>
+                        <td>{mr.paymentMode || '-'}</td>
+                        <td>{mr.referenceNo || '-'}</td>
+                        <td style={{ fontWeight: 'bold', color: '#059669' }}>₹{money(mr.amount)}</td>
+                        <td>{mr.tdsAmount ? `₹${money(mr.tdsAmount)}` : '-'}</td>
+                        <td>{mr.remarks || '-'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div style={{ marginTop: '12px', padding: '12px', background: '#f0f9ff', borderRadius: '6px', fontWeight: 'bold', color: '#102a43' }}>
+                💰 Total MR Received: ₹{money(r.allMRs.reduce((s, m) => s + Number(m.amount || 0), 0))}
+              </div>
+            </div>
+          )}
+
+          {/* CARD 4: BILL DETAILS */}
+          {r.allBills && r.allBills.length > 0 && (
+            <div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
+              <div style={{ borderBottom: '2px solid #eee', paddingBottom: '15px', marginBottom: '15px' }}>
+                <h3 style={{ margin: 0, color: '#102a43' }}>🧾 Bill Details</h3>
+              </div>
+              {r.allBills.map((bill) => (
+                <div key={bill.id} style={{ border: '1px solid #e5e7eb', borderRadius: '8px', padding: '15px', marginBottom: '15px', background: '#fafbfc' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px', marginBottom: '10px' }}>
+                    <div><small style={{ color: '#888' }}>Bill No.</small><div style={{ fontWeight: 'bold', color: '#102a43', fontSize: '15px' }}>{bill.billNo || '-'}</div></div>
+                    <div><small style={{ color: '#888' }}>Bill Date</small><div style={{ fontWeight: 'bold' }}>{formatDate(bill.date)}</div></div>
+                    <div><small style={{ color: '#888' }}>Party</small><div style={{ fontWeight: 'bold' }}>{bill.partyName || '-'}</div></div>
+                    <div><small style={{ color: '#888' }}>Bilty No.</small><div>{bill.biltyNo || '-'}</div></div>
+                    <div><small style={{ color: '#888' }}>Grand Total</small><div style={{ fontWeight: '800', color: '#059669', fontSize: '16px' }}>₹{money(bill.total)}</div></div>
+                  </div>
+                  {Array.isArray(bill.items) && bill.items.length > 0 && (
+                    <div className="tableWrapper">
+                      <table style={{ fontSize: '12px' }}>
+                        <thead><tr><th>#</th><th>Description</th><th>CN No</th><th>Lorry No</th><th>Rate</th><th>Amount</th></tr></thead>
+                        <tbody>
+                          {bill.items.map((it, i) => (
+                            <tr key={i}>
+                              <td>{i + 1}</td><td>{it.description || '-'}</td><td>{it.cnNo || '-'}</td>
+                              <td>{it.lorryNo || '-'}</td><td>₹{money(it.rate)}</td><td>₹{money(it.amount)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* CARD 5: FREIGHT SUMMARY */}
           <div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
             <div style={{ borderBottom: '2px solid #eee', paddingBottom: '15px', marginBottom: '15px' }}>
-              <h3 style={{ margin: 0, color: '#102a43' }}>💰 Freight & Bill</h3>
+              <h3 style={{ margin: 0, color: '#102a43' }}>💰 Freight Summary</h3>
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '15px' }}>
               <div style={{ background: '#f0f8ff', padding: '15px', borderRadius: '8px' }}>
                 <div style={{ fontSize: '12px', color: '#666' }}>Total Freight</div>
-                <div style={{ fontSize: '20px', fontWeight: '800', color: '#102a43' }}>₹{money(trackingResult.bilty?.freight)}</div>
+                <div style={{ fontSize: '20px', fontWeight: '800', color: '#102a43' }}>₹{money(r.bilty?.freight)}</div>
               </div>
               <div style={{ background: '#f0fff4', padding: '15px', borderRadius: '8px' }}>
                 <div style={{ fontSize: '12px', color: '#666' }}>Received</div>
-                <div style={{ fontSize: '20px', fontWeight: '800', color: '#16855b' }}>₹{money(trackingResult.received)}</div>
+                <div style={{ fontSize: '20px', fontWeight: '800', color: '#16855b' }}>₹{money(r.received)}</div>
               </div>
               <div style={{ background: '#fff0f0', padding: '15px', borderRadius: '8px' }}>
                 <div style={{ fontSize: '12px', color: '#666' }}>Pending</div>
-                <div style={{ fontSize: '20px', fontWeight: '800', color: '#c62828' }}>₹{money(trackingResult.pending)}</div>
+                <div style={{ fontSize: '20px', fontWeight: '800', color: '#c62828' }}>₹{money(r.pending)}</div>
               </div>
             </div>
           </div>
 
-          {/* Card 3: Trip & Vehicle */}
-          <div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
-            <div style={{ borderBottom: '2px solid #eee', paddingBottom: '15px', marginBottom: '15px' }}>
-              <h3 style={{ margin: 0, color: '#102a43' }}>🚛 Trip & Vehicle Details</h3>
-            </div>
-            {trackingResult.trip ? (
-              <div className="formGrid">
-                <div className="field">
-                  <label style={{ color: '#888', fontSize: '12px' }}>Trip No.</label>
-                  <div style={{ fontWeight: 'bold', fontSize: '16px' }}>{trackingResult.trip.tripNo}</div>
-                </div>
-                <div className="field">
-                  <label style={{ color: '#888', fontSize: '12px' }}>Vehicle No.</label>
-                  <div style={{ fontWeight: 'bold', fontSize: '16px' }}>{trackingResult.trip.vehicleNo}</div>
-                </div>
-                <div className="field">
-                  <label style={{ color: '#888', fontSize: '12px' }}>Driver</label>
-                  <div style={{ fontWeight: 'bold', fontSize: '16px' }}>{trackingResult.trip.driverName}</div>
-                </div>
-                <div className="field">
-                  <label style={{ color: '#888', fontSize: '12px' }}>Status</label>
-                  <div style={{ fontWeight: 'bold', fontSize: '16px' }}>{trackingResult.trip.status}</div>
-                </div>
-              </div>
-            ) : (
-              <p style={{ color: '#888' }}>Is bilty ke liye abhi koi Trip assign nahi hui hai.</p>
-            )}
-          </div>
+         {/* CARD 6: TRIP & VEHICLE */}
+<div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
+  <div style={{ borderBottom: '2px solid #eee', paddingBottom: '15px', marginBottom: '15px' }}>
+    <h3 style={{ margin: 0, color: '#102a43' }}>🚛 Trip & Vehicle Details</h3>
+  </div>
 
-          {/* Card 4: POD */}
+  {r.allTrips && r.allTrips.length > 0 ? (
+    <>
+      <div className="tableWrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Trip No</th>
+              <th>Date</th>
+              <th>Vehicle</th>
+              <th>Driver</th>
+              <th>Driver Mobile</th>
+              <th>Broker</th>
+              <th>From</th>
+              <th>To</th>
+              <th>Lorry Hire</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.allTrips.map((t) => {
+              // 🔥 Agar trip me driver mobile nahi hai to vehicle master se dhoondo
+              const vehicleMaster = vehicles.find(
+                (v) => String(v.vehicleNo || "").trim().toUpperCase() === String(t.vehicleNo || "").trim().toUpperCase()
+              );
+              const driverMobile = t.driverMobile || vehicleMaster?.driverMobile || "";
+              const driverName = t.driverName || vehicleMaster?.driverName || "";
+
+              return (
+                <tr key={t.id}>
+                  <td><strong>{t.tripNo}</strong></td>
+                  <td>{formatDate(t.tripDate)}</td>
+                  <td>{t.vehicleNo}</td>
+                  <td>{driverName || '-'}</td>
+                  <td>
+                    {driverMobile ? (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        <span style={{ fontWeight: 'bold', color: '#102a43' }}>{driverMobile}</span>
+                        <a
+                          href={`tel:${driverMobile}`}
+                          style={{
+                            textDecoration: 'none',
+                            background: '#16855b',
+                            color: 'white',
+                            padding: '4px 10px',
+                            borderRadius: '6px',
+                            fontSize: '12px',
+                            fontWeight: 'bold',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '4px'
+                          }}
+                        >
+                          📞 Call
+                        </a>
+                      </div>
+                    ) : '-'}
+                  </td>
+                  <td>{t.brokerName || '-'}</td>
+                  <td>{t.from}</td>
+                  <td>{t.to}</td>
+                  <td>₹{money(t.lorryFreight)}</td>
+                  <td>{t.status}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* 🔥 Quick Driver Info Card (agar driver mobile mila to alag se bada button) */}
+      {r.allTrips.map((t) => {
+        const vehicleMaster = vehicles.find(
+          (v) => String(v.vehicleNo || "").trim().toUpperCase() === String(t.vehicleNo || "").trim().toUpperCase()
+        );
+        const driverMobile = t.driverMobile || vehicleMaster?.driverMobile || "";
+        const driverName = t.driverName || vehicleMaster?.driverName || "";
+        if (!driverMobile) return null;
+        return (
+          <div
+            key={`driver-${t.id}`}
+            style={{
+              marginTop: '15px',
+              padding: '15px',
+              background: '#f0fff4',
+              borderRadius: '8px',
+              borderLeft: '4px solid #16855b',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '10px'
+            }}
+          >
+            <div>
+              <div style={{ fontSize: '12px', color: '#666' }}>🚛 Driver ({t.vehicleNo})</div>
+              <div style={{ fontSize: '18px', fontWeight: '800', color: '#102a43' }}>
+                {driverName || 'Driver'} — {driverMobile}
+              </div>
+            </div>
+            <a
+              href={`tel:${driverMobile}`}
+              style={{
+                textDecoration: 'none',
+                background: '#16855b',
+                color: 'white',
+                padding: '12px 24px',
+                borderRadius: '8px',
+                fontSize: '16px',
+                fontWeight: 'bold',
+                boxShadow: '0 4px 10px rgba(22,133,91,0.3)'
+              }}
+            >
+              📞 CALL DRIVER
+            </a>
+          </div>
+        );
+      })}
+    </>
+  ) : (
+    <p style={{ color: '#888' }}>Is record ke liye koi Trip assign nahi hai.</p>
+  )}
+</div>
+
+          {/* CARD 7: POD */}
           <div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
             <div style={{ borderBottom: '2px solid #eee', paddingBottom: '15px', marginBottom: '15px' }}>
               <h3 style={{ margin: 0, color: '#102a43' }}>📋 POD / Delivery Status</h3>
             </div>
-            {trackingResult.pod ? (
+            {r.pod ? (
               <div className="formGrid">
-                <div className="field">
-                  <label style={{ color: '#888', fontSize: '12px' }}>POD No.</label>
-                  <div style={{ fontWeight: 'bold', fontSize: '16px' }}>{trackingResult.pod.podNo}</div>
-                </div>
-                <div className="field">
-                  <label style={{ color: '#888', fontSize: '12px' }}>Delivery Date</label>
-                  <div style={{ fontWeight: 'bold', fontSize: '16px' }}>{formatDate(trackingResult.pod.deliveryDate)}</div>
-                </div>
-                <div className="field">
-                  <label style={{ color: '#888', fontSize: '12px' }}>Received By</label>
-                  <div style={{ fontWeight: 'bold', fontSize: '16px' }}>{trackingResult.pod.receivedBy}</div>
-                </div>
-                 {/* 🔥 POD LINKS YAHAN ADD KARO */}
+                <div className="field"><label style={{ color: '#888', fontSize: '12px' }}>POD No.</label><div style={{ fontWeight: 'bold', fontSize: '16px' }}>{r.pod.podNo}</div></div>
+                <div className="field"><label style={{ color: '#888', fontSize: '12px' }}>Delivery Date</label><div style={{ fontWeight: 'bold', fontSize: '16px' }}>{formatDate(r.pod.deliveryDate)}</div></div>
+                <div className="field"><label style={{ color: '#888', fontSize: '12px' }}>Received By</label><div style={{ fontWeight: 'bold', fontSize: '16px' }}>{r.pod.receivedBy || '-'}</div></div>
                 <div style={{ gridColumn: 'span 2', marginTop: '10px', display: 'flex', gap: '10px' }}>
-                  {trackingResult.pod.documentData && (
-                    <a href={trackingResult.pod.documentData} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', padding: '10px 15px', display: 'inline-block', background: '#1769aa', color: 'white', borderRadius: '6px', fontWeight: 'bold' }}>
-                      📄 View Front Side
-                    </a>
-                  )}
-                  {trackingResult.pod.documentDataBack && (
-                    <a href={trackingResult.pod.documentDataBack} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', padding: '10px 15px', display: 'inline-block', background: '#16855b', color: 'white', borderRadius: '6px', fontWeight: 'bold' }}>
-                      📄 View Back Side
-                    </a>
-                  )}
+                  {r.pod.documentData && <a href={r.pod.documentData} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', padding: '10px 15px', background: '#1769aa', color: 'white', borderRadius: '6px', fontWeight: 'bold' }}>📄 View Front Side</a>}
+                  {r.pod.documentDataBack && <a href={r.pod.documentDataBack} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', padding: '10px 15px', background: '#16855b', color: 'white', borderRadius: '6px', fontWeight: 'bold' }}>📄 View Back Side</a>}
                 </div>
               </div>
             ) : (
               <div style={{ padding: '20px', textAlign: 'center', background: '#f0f8ff', borderRadius: '8px' }}>
-                <strong style={{ color: '#1769aa' }}>📭 POD abhi scan nahi hui hai. Delivery pending hai.</strong>
+                <strong style={{ color: '#1769aa' }}>📭 POD abhi scan nahi hui hai.</strong>
               </div>
             )}
           </div>
+
         </div>
       )}
     </>
   );
 };
-
   // =========================================================
   // CUSTOMER VISITS FUNCTIONS
   // =========================================================
