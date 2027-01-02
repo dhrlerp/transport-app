@@ -2811,7 +2811,7 @@ let selectedBilties = Array.isArray(item.selectedBilties)
     );
   };
 
-    // =========================================================
+      // =========================================================
   // DASHBOARD
   // =========================================================
 
@@ -2826,13 +2826,76 @@ let selectedBilties = Array.isArray(item.selectedBilties)
       0
     );
 
-    const estimatedMargin =
-      totalBookingFreight - totalTripFreight;
+    const estimatedMargin = totalBookingFreight - totalTripFreight;
 
     const marginPercent =
       totalBookingFreight > 0
         ? (estimatedMargin / totalBookingFreight) * 100
         : 0;
+
+    // =========================================================
+    // 🔥 OUTSTANDING CALCULATION (Customer-wise & Total)
+    // =========================================================
+    const outstandingMap = {};
+
+    // 1. Bills se Total Billed nikalo
+    bills.forEach((bill) => {
+      const rawParty = String(bill.partyName || "").trim();
+      if (!rawParty) return;
+      const key = rawParty.toUpperCase();
+
+      if (!outstandingMap[key]) {
+        outstandingMap[key] = {
+          partyName: rawParty,
+          totalBilled: 0,
+          totalReceived: 0,
+          outstanding: 0,
+          billsCount: 0,
+        };
+      }
+      outstandingMap[key].totalBilled += Number(bill.total || 0);
+      outstandingMap[key].billsCount += 1;
+    });
+
+    // 2. Accounts (MR / Receipts) se Received nikalo
+    accounts.forEach((acc) => {
+      const type = String(acc.type || "").toUpperCase();
+      if (type !== "RECEIPT" && type !== "PAYMENT") return;
+
+      const rawParty = String(acc.partyName || "").trim();
+      if (!rawParty) return;
+      const key = rawParty.toUpperCase();
+
+      if (!outstandingMap[key]) {
+        outstandingMap[key] = {
+          partyName: rawParty,
+          totalBilled: 0,
+          totalReceived: 0,
+          outstanding: 0,
+          billsCount: 0,
+        };
+      }
+
+      // Agar TDS deduct hua hai to usko bhi received me count karo (Optional)
+      const receivedAmt =
+        Number(acc.amount || 0) + Number(acc.tdsAmount || 0);
+
+      outstandingMap[key].totalReceived += receivedAmt;
+    });
+
+    // 3. Outstanding = Billed - Received
+    const customerOutstanding = Object.values(outstandingMap)
+      .map((item) => ({
+        ...item,
+        outstanding: item.totalBilled - item.totalReceived,
+      }))
+      .filter((item) => item.outstanding > 0.5) // 0.5 se kam ignore karo (rounding)
+      .sort((a, b) => b.outstanding - a.outstanding); // Sabse bada outstanding pehle
+
+    const totalOutstanding = customerOutstanding.reduce(
+      (sum, item) => sum + item.outstanding,
+      0
+    );
 
     return (
       <>
@@ -2842,10 +2905,7 @@ let selectedBilties = Array.isArray(item.selectedBilties)
         </div>
 
         <div className="dashboardCards">
-          <div
-            className="dashboardCard"
-            onClick={newBilty}
-          >
+          <div className="dashboardCard" onClick={newBilty}>
             <div className="dashIcon">🧾</div>
             <div>
               <h3>{bilties.length}</h3>
@@ -2883,7 +2943,7 @@ let selectedBilties = Array.isArray(item.selectedBilties)
             </div>
           </div>
 
-          {/* 🔥 SIRF ADMIN KE LIYE PAISE WALE CARDS (Yahan se shuru) */}
+          {/* 🔥 SIRF ADMIN KE LIYE PAISE WALE CARDS */}
           {userRole === "ADMIN" && (
             <>
               <div className="dashboardCard">
@@ -2906,16 +2966,102 @@ let selectedBilties = Array.isArray(item.selectedBilties)
                 <div className="dashIcon">📈</div>
                 <div>
                   <h3>₹{money(estimatedMargin)}</h3>
-                  <p>
-                    Margin {marginPercent.toFixed(2)}%
-                  </p>
+                  <p>Margin {marginPercent.toFixed(2)}%</p>
+                </div>
+              </div>
+
+              {/* 🔥 NAYA: TOTAL OUTSTANDING CARD */}
+              <div
+                className="dashboardCard"
+                style={{
+                  background: "#fff0f0",
+                  borderLeft: "4px solid #c62828",
+                }}
+              >
+                <div className="dashIcon">⚠️</div>
+                <div>
+                  <h3 style={{ color: "#c62828" }}>
+                    ₹{money(totalOutstanding)}
+                  </h3>
+                  <p>Total Outstanding</p>
                 </div>
               </div>
             </>
           )}
-          {/* 🔥 SIRF ADMIN KE LIYE PAISE WALE CARDS (Yahan tak) */}
-          
         </div>
+
+        {/* 🔥 NAYA: CUSTOMER-WISE OUTSTANDING TABLE */}
+        {userRole === "ADMIN" && (
+          <div className="card" style={{ marginTop: "20px" }}>
+            <div className="listHeader">
+              <div>
+                <h2>📊 Customer-wise Outstanding</h2>
+                <p>
+                  Total Outstanding:{" "}
+                  <strong style={{ color: "#c62828" }}>
+                    ₹{money(totalOutstanding)}
+                  </strong>
+                </p>
+              </div>
+            </div>
+
+            {customerOutstanding.length === 0 ? (
+              <div
+                className="empty"
+                style={{ padding: "30px", textAlign: "center" }}
+              >
+                <h3>✅ Koi Outstanding Nahi Hai!</h3>
+                <p style={{ color: "#666" }}>
+                  Saare customers ka payment receive ho chuka hai.
+                </p>
+              </div>
+            ) : (
+              <div className="tableWrapper">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Customer / Party Name</th>
+                      <th>Total Bills</th>
+                      <th>Total Billed</th>
+                      <th>Total Received</th>
+                      <th>Outstanding</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {customerOutstanding.map((item, index) => (
+                      <tr key={item.partyName}>
+                        <td>{index + 1}</td>
+                        <td>
+                          <strong>{item.partyName}</strong>
+                        </td>
+                        <td>{item.billsCount}</td>
+                        <td>₹{money(item.totalBilled)}</td>
+                        <td
+                          style={{
+                            color: "#16855b",
+                            fontWeight: "bold",
+                          }}
+                        >
+                          ₹{money(item.totalReceived)}
+                        </td>
+                        <td
+                          style={{
+                            color: "#c62828",
+                            fontWeight: "800",
+                            fontSize: "15px",
+                          }}
+                        >
+                          ₹{money(item.outstanding)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="card">
           <h2>Quick Actions</h2>
@@ -2953,18 +3099,18 @@ let selectedBilties = Array.isArray(item.selectedBilties)
               + CREATE LHC
             </button>
 
-            <button 
-              className="blueBtn" 
+            <button
+              className="blueBtn"
               onClick={backupData}
-              style={{ background: '#6b7280' }}
+              style={{ background: "#6b7280" }}
             >
               💾 BACKUP DATA
             </button>
-            
-            <button 
-              className="blueBtn" 
+
+            <button
+              className="blueBtn"
               onClick={restoreData}
-              style={{ background: '#1769aa' }}
+              style={{ background: "#1769aa" }}
             >
               📂 RESTORE DATA
             </button>
@@ -13791,12 +13937,74 @@ const searchConsignment = (searchTerm) => {
       );
     }
 
+        // =====================================================
+    // 💰 FINANCIALS CALCULATE — MULTI-BILTY TOTAL FREIGHT
     // =====================================================
-    // 💰 FINANCIALS CALCULATE
-    // =====================================================
+    
+    // 🔥 STEP 1: Trip ki SAARI bilties dhoondo (agar trip multi-bilty hai)
+    let tripBilties = [];
+    if (trip) {
+      // Trip me selectedBilties (array) se saari bilty IDs nikaalo
+      if (Array.isArray(trip.selectedBilties) && trip.selectedBilties.length > 0) {
+        tripBilties = bilties.filter((b) =>
+          trip.selectedBilties.map(String).includes(String(b.id))
+        );
+      }
+      // Agar selectedBilties khali hai to biltyId / biltyNo se dhoondo
+      if (tripBilties.length === 0) {
+        if (trip.biltyId) {
+          const b = bilties.find((x) => String(x.id) === String(trip.biltyId));
+          if (b) tripBilties = [b];
+        }
+        if (tripBilties.length === 0 && trip.biltyNo) {
+          const b = bilties.find(
+            (x) => String(x.bilty || "").trim().toUpperCase() === String(trip.biltyNo).trim().toUpperCase()
+          );
+          if (b) tripBilties = [b];
+        }
+      }
+    }
+
+    // 🔥 STEP 2: Agar Bilty se search hua hai to uske linked trip ki saari bilties bhi include karo
+    if (bilty && linkedTrips.length > 0) {
+      linkedTrips.forEach((t) => {
+        if (Array.isArray(t.selectedBilties) && t.selectedBilties.length > 0) {
+          const found = bilties.filter((b) =>
+            t.selectedBilties.map(String).includes(String(b.id))
+          );
+          found.forEach((b) => {
+            if (!tripBilties.find((x) => String(x.id) === String(b.id))) {
+              tripBilties.push(b);
+            }
+          });
+        }
+        if (t.biltyId) {
+          const b = bilties.find((x) => String(x.id) === String(t.biltyId));
+          if (b && !tripBilties.find((x) => String(x.id) === String(b.id))) {
+            tripBilties.push(b);
+          }
+        }
+      });
+    }
+
+    // 🔥 STEP 3: Agar sirf bilty mili hai (koi trip nahi) to wahi ek bilty
+    if (bilty && tripBilties.length === 0) {
+      tripBilties = [bilty];
+    }
+
+    // 🔥 STEP 4: Total Freight calculate karo (SAARI linked bilties ka)
+    const totalFreight = tripBilties.reduce(
+      (sum, b) => sum + Number(b.freight || 0),
+      0
+    );
+
+    // Agar tripBilties khali hai (sirf bill/MR mila) to bill total ya bilty freight use karo
+    const freight = totalFreight > 0 
+      ? totalFreight 
+      : Number(bilty?.freight || bill?.total || 0);
+
     // Total Received = Linked MRs ka sum
     const received = linkedMRs.reduce((sum, m) => sum + Number(m.amount || 0), 0);
-    const freight = Number(bilty?.freight || bill?.total || 0);
     const pending = freight - received;
 
     // Trip LHB totals
@@ -13808,10 +14016,12 @@ const searchConsignment = (searchTerm) => {
     const tripPaid = Number(trip?.lhbCash || 0) + Number(trip?.lhbBank || 0) + Number(trip?.lhbOther || 0);
     const tripPending = tripBalance - tripPaid;
 
+    // 🔥 Total Booking Freight (Trip ka) — multi-bilty trip ke liye
+    const totalBookingFreight = trip ? Number(trip.bookingFreight || 0) : 0;
     // =====================================================
     // SET FINAL RESULT
     // =====================================================
-    setTrackingResult({
+        setTrackingResult({
       searchTerm: term,
       matchedBy: mr ? "MR" : bilty ? "BILTY" : trip ? "TRIP" : "BILL",
       bilty: bilty || null,
@@ -13822,6 +14032,14 @@ const searchConsignment = (searchTerm) => {
       allBills: linkedBills,
       mr: mr || linkedMRs[0] || null,
       allMRs: linkedMRs,
+      
+      // 🔥 NAYE FIELDS — Multi-Bilty Total
+      tripBilties: tripBilties,           // Saari linked bilties
+      totalFreight: totalFreight,         // Saari bilties ka total
+      totalBookingFreight: totalBookingFreight,
+      
+      // Financials
+      freight: freight,                   // Ab ye total freight hoga
       received,
       pending,
       ewayBillNo: bilty?.ewayBillNo || "",
@@ -14038,26 +14256,69 @@ const searchConsignment = (searchTerm) => {
             </div>
           )}
 
-          {/* CARD 5: FREIGHT SUMMARY */}
-          <div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
-            <div style={{ borderBottom: '2px solid #eee', paddingBottom: '15px', marginBottom: '15px' }}>
-              <h3 style={{ margin: 0, color: '#102a43' }}>💰 Freight Summary</h3>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '15px' }}>
-              <div style={{ background: '#f0f8ff', padding: '15px', borderRadius: '8px' }}>
-                <div style={{ fontSize: '12px', color: '#666' }}>Total Freight</div>
-                <div style={{ fontSize: '20px', fontWeight: '800', color: '#102a43' }}>₹{money(r.bilty?.freight)}</div>
-              </div>
-              <div style={{ background: '#f0fff4', padding: '15px', borderRadius: '8px' }}>
-                <div style={{ fontSize: '12px', color: '#666' }}>Received</div>
-                <div style={{ fontSize: '20px', fontWeight: '800', color: '#16855b' }}>₹{money(r.received)}</div>
-              </div>
-              <div style={{ background: '#fff0f0', padding: '15px', borderRadius: '8px' }}>
-                <div style={{ fontSize: '12px', color: '#666' }}>Pending</div>
-                <div style={{ fontSize: '20px', fontWeight: '800', color: '#c62828' }}>₹{money(r.pending)}</div>
-              </div>
-            </div>
-          </div>
+        {/* CARD 5: FREIGHT SUMMARY — MULTI-BILTY TOTAL */}
+<div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
+  <div style={{ borderBottom: '2px solid #eee', paddingBottom: '15px', marginBottom: '15px' }}>
+    <h3 style={{ margin: 0, color: '#102a43' }}>💰 Freight Summary</h3>
+  </div>
+
+  {/* 🔥 Agar multi-bilty trip hai to saari bilties ki list dikhao */}
+  {r.tripBilties && r.tripBilties.length > 0 && (
+    <div style={{ marginBottom: '15px' }}>
+      <div style={{ fontSize: '13px', color: '#666', fontWeight: 'bold', marginBottom: '8px' }}>
+        📦 Linked Bilties ({r.tripBilties.length})
+      </div>
+      <div className="tableWrapper">
+        <table style={{ fontSize: '13px' }}>
+          <thead>
+            <tr>
+              <th>Bilty No</th>
+              <th>Date</th>
+              <th>Consignor</th>
+              <th>Consignee</th>
+              <th>Freight</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.tripBilties.map((b) => (
+              <tr key={b.id}>
+                <td><strong>{b.bilty}</strong></td>
+                <td>{formatDate(b.date)}</td>
+                <td>{b.consignor || '-'}</td>
+                <td>{b.consignee || '-'}</td>
+                <td style={{ fontWeight: 'bold', color: '#102a43' }}>₹{money(b.freight)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )}
+
+  {/* 🔥 Total Freight Summary Cards */}
+  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '15px' }}>
+    <div style={{ background: '#f0f8ff', padding: '15px', borderRadius: '8px' }}>
+      <div style={{ fontSize: '12px', color: '#666' }}>
+        Total Freight {r.tripBilties && r.tripBilties.length > 1 ? `(${r.tripBilties.length} Bilties)` : ''}
+      </div>
+      <div style={{ fontSize: '20px', fontWeight: '800', color: '#102a43' }}>
+        ₹{money(r.freight)}
+      </div>
+    </div>
+    <div style={{ background: '#f0fff4', padding: '15px', borderRadius: '8px' }}>
+      <div style={{ fontSize: '12px', color: '#666' }}>Received</div>
+      <div style={{ fontSize: '20px', fontWeight: '800', color: '#16855b' }}>
+        ₹{money(r.received)}
+      </div>
+    </div>
+    <div style={{ background: '#fff0f0', padding: '15px', borderRadius: '8px' }}>
+      <div style={{ fontSize: '12px', color: '#666' }}>Pending</div>
+      <div style={{ fontSize: '20px', fontWeight: '800', color: '#c62828' }}>
+        ₹{money(r.pending)}
+      </div>
+    </div>
+  </div>
+</div>
 
          {/* CARD 6: TRIP & VEHICLE */}
 <div className="card" style={{ padding: '20px', marginBottom: '20px' }}>
